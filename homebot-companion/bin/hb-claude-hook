@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Fast Claude Code hook forwarder -> local HomeBot Companion (127.0.0.1:8346).
+Always exits 0 within 1 s so Claude Code is never slowed down.
+"""
+import http.client
+import os
+import sys
+
+ENV_PATH = os.path.expanduser(os.environ.get("COMPANION_ENV", "~/HomeServer/Apps/homebot-companion/.env"))
+
+
+def read_env(path):
+    out = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
+def main():
+    try:
+        raw = sys.stdin.buffer.read(65536)
+        if not raw:
+            return
+        env = read_env(ENV_PATH)
+        port = int(os.environ.get("COMPANION_HOOK_PORT", env.get("COMPANION_HOOK_PORT", "8346")))
+        token = os.environ.get("COMPANION_HOOK_TOKEN", env.get("COMPANION_HOOK_TOKEN", ""))
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["X-Hook-Token"] = token
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.9)
+        conn.request("POST", "/claude", body=raw, headers=headers)
+        conn.getresponse().read()
+        conn.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+if __name__ == "__main__":
+    main()

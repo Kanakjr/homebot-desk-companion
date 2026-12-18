@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pumpkin the cat</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 100%; min-width: 120px; min-height: 120px; background: transparent; font-family: Fredoka, sans-serif">
+<svg viewBox="0 0 466 466" width="100%" height="100%" role="img" aria-label="Pumpkin, an orange tabby cat, looking {{moodLabel}}">
+<g>
+<path d="M78 230 L112 58 Q119 44 132 52 L212 136 Z" fill="#f2994a" stroke="#f2994a" stroke-width="16" stroke-linejoin="round"></path>
+<path d="M104 192 L124 88 L186 142 Z" fill="#ffc8a8"></path>
+<g transform="translate(466,0) scale(-1,1)">
+<path d="M78 230 L112 58 Q119 44 132 52 L212 136 Z" fill="#f2994a" stroke="#f2994a" stroke-width="16" stroke-linejoin="round"></path>
+<path d="M104 192 L124 88 L186 142 Z" fill="#ffc8a8"></path>
+</g>
+<ellipse cx="233" cy="282" rx="215" ry="165" fill="#f2994a"></ellipse>
+<g stroke="#c8641c" stroke-width="14" stroke-linecap="round" fill="none">
+<path d="M233 122 v42"></path><path d="M198 128 q8 20 6 36"></path><path d="M268 128 q-8 20 -6 36"></path>
+<path d="M30 250 h50"></path><path d="M28 284 h46"></path><path d="M436 250 h-50"></path><path d="M438 284 h-46"></path>
+</g>
+<ellipse cx="206" cy="330" rx="40" ry="30" fill="#fde7c8"></ellipse>
+<ellipse cx="260" cy="330" rx="40" ry="30" fill="#fde7c8"></ellipse>
+<ellipse cx="233" cy="356" rx="30" ry="18" fill="#fde7c8"></ellipse>
+<g stroke="#fff1dc" stroke-width="4" stroke-linecap="round" opacity=".8">
+<path d="M133 311 L55 296"></path><path d="M133 318 L55 318"></path><path d="M133 325 L55 340"></path>
+<path d="M333 311 L411 296"></path><path d="M333 318 L411 318"></path><path d="M333 325 L411 340"></path>
+</g>
+<g opacity="{{blush}}">
+<ellipse cx="123" cy="316" rx="30" ry="15" fill="#ff8a6a"></ellipse>
+<ellipse cx="343" cy="316" rx="30" ry="15" fill="#ff8a6a"></ellipse>
+</g>
+<g opacity="{{open}}">
+<ellipse cx="153" cy="255" rx="32" ry="34" fill="#9ad14b" stroke="#4a2a12" stroke-width="5"></ellipse>
+<ellipse cx="313" cy="255" rx="32" ry="34" fill="#9ad14b" stroke="#4a2a12" stroke-width="5"></ellipse>
+<g style="{{pupilStyle}}">
+<ellipse cx="153" cy="255" rx="{{pupilRx}}" ry="22" fill="#1a1410"></ellipse>
+<circle cx="148" cy="244" r="6" fill="#fff"></circle>
+<ellipse cx="313" cy="255" rx="{{pupilRx}}" ry="22" fill="#1a1410"></ellipse>
+<circle cx="308" cy="244" r="6" fill="#fff"></circle>
+</g>
+</g>
+<g fill="none" stroke="#4a2a12" stroke-width="10" stroke-linecap="round">
+<g opacity="{{happy}}"><path d="M123 265 q30 -42 60 0"></path><path d="M283 265 q30 -42 60 0"></path></g>
+<g opacity="{{closed}}"><path d="M123 255 q30 24 60 0"></path><path d="M283 255 q30 24 60 0"></path></g>
+</g>
+<g opacity="{{brows}}" stroke="#4a2a12" stroke-width="8" stroke-linecap="round">
+<path d="M120 212 L182 196"></path><path d="M284 196 L346 212"></path>
+</g>
+<path d="M220 311 h26 q-4 11 -13 15 q-9 -4 -13 -15z" fill="#ea7a8c" stroke="#ea7a8c" stroke-width="4" stroke-linejoin="round"></path>
+<path opacity="{{mouthW}}" d="M205 330 q14 14 28 0 q14 14 28 0" stroke="#4a2a12" stroke-width="6" fill="none" stroke-linecap="round"></path>
+<g opacity="{{mouthOpen}}">
+<path d="M205 330 q28 46 56 0 z" fill="#a3324a" stroke="#4a2a12" stroke-width="6" stroke-linejoin="round"></path>
+<ellipse cx="233" cy="344" rx="12" ry="6" fill="#f07a8a"></ellipse>
+</g>
+<ellipse opacity="{{mouthO}}" cx="233" cy="342" rx="12" ry="14" fill="#a3324a" stroke="#4a2a12" stroke-width="5"></ellipse>
+<g opacity="{{zz}}" fill="#fff1e0" font-weight="600">
+<text x="350" y="120" font-size="34">z</text><text x="382" y="92" font-size="26">z</text><text x="406" y="70" font-size="20">z</text>
+</g>
+</g>
+</svg>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mood":{"editor":"enum","options":["idle","happy","sleep","blink","worried","surprised"],"default":"idle"},"lx":{"editor":"range","min":-12,"max":12,"step":1,"default":0},"ly":{"editor":"range","min":-7,"max":7,"step":1,"default":0},"$preview":{"width":466,"height":466}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const m = this.props.mood ?? 'idle';
+    const lx = Number(this.props.lx ?? 0), ly = Number(this.props.ly ?? 0);
+    const isOpen = m === 'idle' || m === 'worried' || m === 'surprised';
+    return {
+      moodLabel: m === 'blink' ? 'idle' : m,
+      open: isOpen ? 1 : 0,
+      happy: m === 'happy' ? 1 : 0,
+      closed: m === 'sleep' || m === 'blink' ? 1 : 0,
+      brows: m === 'worried' ? 1 : 0,
+      blush: m === 'happy' ? 1 : 0.5,
+      mouthW: m === 'happy' || m === 'surprised' ? 0 : 1,
+      mouthOpen: m === 'happy' ? 1 : 0,
+      mouthO: m === 'surprised' ? 1 : 0,
+      zz: m === 'sleep' ? 1 : 0,
+      pupilRx: m === 'surprised' ? 9 : 13,
+      pupilStyle: 'transform: translate(' + lx + 'px, ' + ly + 'px); transition: transform .35s ease'
+    };
+  }
+}
+</script>
+</body>
+</html>

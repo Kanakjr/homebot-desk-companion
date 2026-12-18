@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 6, Crew</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.ag{position:absolute;border:0;padding:0;background:transparent;cursor:pointer;transform:translate(-50%,-50%)}
+.pb:focus-visible,.ag:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+.peek{transition:top .45s cubic-bezier(.3,1.4,.5,1)}
+@media (prefers-reduced-motion: reduce){.peek{transition:none}}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="216" fill="none" stroke="#1f1c22" stroke-width="10"></circle>
+<circle cx="233" cy="233" r="216" fill="none" stroke="{{useColor}}" stroke-width="10" stroke-linecap="round" stroke-dasharray="{{useDash}}" transform="rotate(-90 233 233)" style="transition: stroke-dasharray .6s"></circle>
+</svg>
+<div style="position: absolute; left: 0; right: 0; top: 44px; text-align: center; font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: {{useColor}}">USAGE {{usage}}% · RESETS 2H 10M</div>
+
+<sc-if value="{{hasAgents}}" hint-placeholder-val="{{true}}">
+<div style="position: absolute; left: 160px; top: 188px; width: 146px; text-align: center; pointer-events: none">
+<div style="font: 600 {{bigSize}}px/1.1 Fredoka, sans-serif; overflow-wrap: anywhere">{{centerBig}}</div>
+<div style="font: 500 13px/1.4 Inter, sans-serif; color: #c9c0b7; margin-top: 4px">{{centerSmall}}</div>
+</div>
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="4">
+<button class="ag" aria-label="{{a.name}}: {{a.stateText}}" onClick="{{a.pick}}" style="left: {{a.x}}px; top: {{a.y}}px; width: 86px; height: 96px">
+<span style="position: absolute; left: 13px; top: 6px; width: 60px; height: 56px; border-radius: 30px 30px 24px 24px; background: {{a.c}}; opacity: {{a.op}}; box-shadow: {{a.glow}}; transform: translateY({{a.bob}}px)">
+<span style="position: absolute; left: 15px; top: {{a.eyeY}}px; width: 8px; height: {{a.eyeH}}px; border-radius: 4px; background: #1a1410"></span>
+<span style="position: absolute; right: 15px; top: {{a.eyeY}}px; width: 8px; height: {{a.eyeH}}px; border-radius: 4px; background: #1a1410"></span>
+<span style="position: absolute; right: -8px; top: -10px; min-width: 22px; height: 22px; border-radius: 11px; background: {{a.badgeBg}}; color: #1a1410; font: 800 13px/22px Inter, sans-serif; text-align: center">{{a.badge}}</span>
+</span>
+<span style="position: absolute; left: 0; right: 0; top: 70px; font: 600 11px Inter, sans-serif; color: #d6cdc4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.name}}</span>
+</button>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{noAgents}}" hint-placeholder-val="{{false}}">
+<sc-for list="{{rings}}" as="g" hint-placeholder-count="3">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="#1d1a20" stroke-width="20"></circle>
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="{{g.c}}" stroke-width="20" stroke-linecap="round" stroke-dasharray="{{g.dash}}" transform="rotate(-90 233 233)"></circle>
+</svg>
+</sc-for>
+<div style="position: absolute; left: 133px; top: 190px; width: 200px; text-align: center">
+<div style="font: 600 50px/1 Fredoka, sans-serif">24%</div>
+<div style="font: 500 13px Inter, sans-serif; color: #c9c0b7; margin-top: 4px">CPU · no agents running</div>
+</div>
+</sc-if>
+
+<sc-if value="{{peekText}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 73px; width: 320px; top: 214px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px; box-sizing: border-box; border-radius: 18px; background: #f3ece5; color: #1a1410; text-align: center">
+<div style="font: 600 14px/1.35 Inter, sans-serif">{{peekText}}</div>
+<button class="pb" onClick="{{jump}}" style="height: 34px; background: #1a1410; color: #fff4ea; border-color: #1a1410">Show it on my Mac</button>
+</div>
+</sc-if>
+<div class="peek" style="position: absolute; left: 163px; top: {{catY}}px; width: 140px; height: 140px; pointer-events: none">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{zero}}" ly="{{catLook}}" hint-size="140px,140px"></dc-import>
+</div>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Each blob is a Claude Code session on your Mac. Tap one to see what it's doing. The rim is your Claude usage for the current window.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 6 · FROM YOUR REFERENCE SHORTS</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Crew</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">Your AI agents get bodies. Every Claude Code session running on the Mac is a little creature on the screen: bouncing while it works, waving when it needs you, asleep when it's done. The rim fills with your Claude usage, like the Clawdmeter. Pumpkin is the foreman: he pops up the moment an agent is stuck waiting for your OK.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">HOW MANY AGENTS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ctxBtns}}" as="b" hint-placeholder-count="3"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evWait}}">An agent needs your OK</button>
+<button class="pb" onClick="{{evDone}}">An agent finishes</button>
+<button class="pb" onClick="{{evUsage}}">Usage passes 80%</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Tap an agent</b>: its task and last step</div>
+<div><b style="color: #fff4ea">Tap Pumpkin's bubble</b>: bring that terminal to the front on the Mac</div>
+<div><b style="color: #fff4ea">Swipe up</b>: usage detail (5-hour and weekly)</div>
+<div><b style="color: #fff4ea">Swipe down</b>: lights and scenes</div>
+<div><b style="color: #fff4ea">Hold</b>: scene wheel</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">Agents</b>: Claude Code hooks (session start, tool use, needs input, stop) post to the companion</div>
+<div><b style="color: #fff4ea">Usage rim</b>: the companion reads Claude Code's local usage logs</div>
+<div><b style="color: #fff4ea">No agents</b>: falls back to Mac stat rings</div>
+<div><b style="color: #fff4ea">Approve from the board</b>: left out on purpose; it only jumps you to the terminal</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { n: 4, t: 0, sel: -1, usage: 46, wait: -1, done: [], peek: '', peekMood: 'idle' };
+  }
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.iv = setInterval(() => { if (!this.mq.matches) this.setState({ t: this.state.t + 0.25 }); }, 80);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.pt); }
+  pop(text, mood) { clearTimeout(this.pt); this.setState({ peek: text, peekMood: mood }); this.pt = setTimeout(() => this.setState({ peek: '', peekMood: 'idle' }), 8000); }
+  renderVals() {
+    const s = this.state;
+    const all = [
+      { name: 'homebot-bot', task: 'Building the Pumpkin UI', step: 'Editing ui.cpp', c: '#f2994a' },
+      { name: 'cinema', task: 'Cinema plugin', step: 'Running npm test', c: '#5fd4e6' },
+      { name: 'GrowwTrader', task: 'Backtest strategy', step: 'Reading 3 files', c: '#8be0a8' },
+      { name: 'CastLight', task: 'Fix flaky tests', step: 'Running pytest', c: '#b79cff' }
+    ].slice(0, s.n);
+    const slots = [[233, 108], [358, 233], [233, 358], [108, 233]];
+    const working = all.filter((a, i) => i !== s.wait && !s.done.includes(i)).length;
+    const agents = all.map((a, i) => {
+      const st = i === s.wait ? 'wait' : s.done.includes(i) ? 'done' : 'work';
+      const bob = st === 'work' ? Math.round(Math.sin(s.t * 2 + i) * 4) : st === 'wait' ? Math.round(Math.abs(Math.sin(s.t * 3)) * -8) : 0;
+      return {
+        name: a.name, c: a.c, x: slots[i][0], y: slots[i][1], bob,
+        op: st === 'done' ? 0.45 : 1,
+        glow: st === 'wait' ? '0 0 0 4px #000, 0 0 0 7px #ffd166' : 'none',
+        eyeY: st === 'done' ? 26 : 18, eyeH: st === 'done' ? 3 : 14,
+        badge: st === 'wait' ? '!' : st === 'done' ? '✓' : '…', badgeBg: st === 'wait' ? '#ffd166' : st === 'done' ? '#8be0a8' : '#f3ece5',
+        stateText: st === 'wait' ? 'waiting for you' : st === 'done' ? 'done' : 'working, ' + a.step,
+        pick: () => this.setState({ sel: i })
+      };
+    });
+    const sel = s.sel >= 0 && s.sel < all.length ? all[s.sel] : null;
+    const selSt = sel ? agents[s.sel].stateText : '';
+    const ringData = [[196, '#ff9b6a', 24], [170, '#ffd166', 61], [144, '#7cc4ff', 48]];
+    const useColor = s.usage >= 80 ? '#ff7a6a' : s.usage >= 60 ? '#ffd166' : '#d4a27f';
+    const C = 2 * Math.PI * 216;
+    return {
+      usage: s.usage, useColor, useDash: (C * s.usage / 100).toFixed(1) + ' ' + C.toFixed(1),
+      hasAgents: s.n > 0, noAgents: s.n === 0, agents,
+      centerBig: sel ? sel.name : String(working), bigSize: sel ? 22 : 44,
+      centerSmall: sel ? sel.task + ' · ' + selSt : (working === 1 ? 'agent working' : 'agents working') + (s.wait >= 0 ? ' · 1 needs you' : ''),
+      rings: ringData.map(([r, c, v]) => { const cc = 2 * Math.PI * r; return { r, c, dash: (cc * v / 100).toFixed(1) + ' ' + cc.toFixed(1) }; }),
+      peekText: s.peek, catY: s.peek ? 336 : 480, catMood: s.peekMood, catLook: -6, zero: 0,
+      jump: () => { clearTimeout(this.pt); this.setState({ peek: '', peekMood: 'idle', wait: -1 }); },
+      ctxBtns: [[4, '4 agents running'], [1, 'Just one'], [0, 'None (Mac stats)']].map(([k, l]) => ({ label: l, on: String(k === s.n), pick: () => this.setState({ n: k, sel: -1, wait: -1, done: [], peek: '' }) })),
+      evWait: () => { const n = Math.max(2, s.n); this.setState({ n, wait: 1, sel: -1 }); this.pop('cinema wants to run "npm install". It\u2019s waiting for you.', 'surprised'); },
+      evDone: () => { const n = Math.max(3, s.n); this.setState({ n, done: [2], sel: -1 }); this.pop('GrowwTrader is done. Backtest finished in 6 min.', 'happy'); },
+      evUsage: () => { this.setState({ usage: 83 }); this.pop('Usage is at 83%. Resets in 2 h 10 min.', 'worried'); }
+    };
+  }
+}
+</script>
+</body>
+</html>

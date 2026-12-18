@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 5, Process planets</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.pl{position:absolute;border:0;padding:0;border-radius:50%;cursor:pointer;transform:translate(-50%,-50%)}
+.pb:focus-visible,.pl:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000">
+<sc-for list="{{orbits}}" as="o" hint-placeholder-count="6">
+<div style="position: absolute; left: {{o.x}}px; top: {{o.x}}px; width: {{o.d}}px; height: {{o.d}}px; border-radius: 50%; border: 1px solid #1f1c24; box-sizing: border-box"></div>
+</sc-for>
+<button class="pl" aria-label="Whole Mac: CPU {{cpu}} percent. Tap for totals." onClick="{{pickSun}}" style="left: 233px; top: 233px; width: {{sunD}}px; height: {{sunD}}px; background: {{sunC}}; transition: width .6s, height .6s"></button>
+<sc-for list="{{planets}}" as="p" hint-placeholder-count="6">
+<button class="pl" aria-label="{{p.name}}: CPU {{p.cpu}} percent, RAM {{p.ram}}" onClick="{{p.pick}}" style="left: {{p.x}}px; top: {{p.y}}px; width: {{p.d}}px; height: {{p.d}}px; background: {{p.c}}; box-shadow: {{p.glow}}; transition: width .5s, height .5s"></button>
+<div style="position: absolute; left: {{p.x}}px; top: {{p.ly}}px; transform: translateX(-50%); font: 600 11px Inter, sans-serif; color: #bdb4ab; white-space: nowrap; pointer-events: none">{{p.short}}</div>
+</sc-for>
+<div style="position: absolute; left: 0; right: 0; top: 30px; text-align: center; font: 500 13px Inter, sans-serif; color: #9c948c; pointer-events: none">{{headline}}</div>
+<sc-if value="{{hasInfo}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 118px; top: 330px; width: 230px; padding: 10px 14px; box-sizing: border-box; border-radius: 18px; background: #f3ece5; color: #1a1410; text-align: center; pointer-events: none">
+<div style="font: 600 18px Fredoka, sans-serif">{{info.name}}</div>
+<div style="font: 500 13px Inter, sans-serif; color: #4a3f36">{{info.line}}</div>
+</div>
+</sc-if>
+<div style="position: absolute; left: {{catX}}px; top: {{catY}}px; width: 90px; height: 90px; transition: left .9s ease, top .9s ease; pointer-events: none">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{catLx}}" ly="{{catLy}}" hint-size="90px,90px"></dc-import>
+</div>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Each planet is an app. Bigger means more RAM, faster means more CPU. The sun in the middle is the whole Mac. Tap any of them.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 5</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Process planets</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">Your busiest apps orbit the Mac like a tiny solar system. A hungry app swells and races, so you can see which one is slowing things down from across the room. The app you're using has a halo. Pumpkin lives on the edge and hunts down hogs: when one gets greedy he chases it and tells you.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">WHAT YOU'RE DOING</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ctxBtns}}" as="b" hint-placeholder-count="3"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evHog}}">Chrome eats 9 GB</button>
+<button class="pb" onClick="{{evCalm}}">Everything calms down</button>
+<button class="pb" onClick="{{evDoor}}">Front door opens</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Tap a planet</b>: app name, CPU and RAM</div>
+<div><b style="color: #fff4ea">Tap the sun</b>: whole-Mac totals</div>
+<div><b style="color: #fff4ea">Swipe left</b>: network planets (who's using bandwidth)</div>
+<div><b style="color: #fff4ea">Swipe down</b>: lights and scenes</div>
+<div><b style="color: #fff4ea">Hold</b>: scene wheel</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">Planets</b>: top 6 apps by CPU and RAM, grouped by app, every 3 s from the companion (psutil)</div>
+<div><b style="color: #fff4ea">Halo</b>: front app from the companion</div>
+<div><b style="color: #fff4ea">Hog alerts</b>: the companion flags an app over 8 GB or 80% CPU for a minute</div>
+<div><b style="color: #fff4ea">Orbits</b>: drawn on the board, so the motion needs no network</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { ctx: 'code', t: 0, sel: -1, hog: false, peek: '' };
+  }
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.iv = setInterval(() => { if (!this.mq.matches) this.setState({ t: this.state.t + 0.06 }); }, 60);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.pt); }
+  apps() {
+    const s = this.state;
+    const sets = {
+      code: [['Xcode', 38, 3.2, '#b79cff'], ['Chrome', 12, 4.1, '#7cc4ff'], ['node', 14, 1.1, '#8be0a8'], ['Docker', 9, 2.4, '#5fd4e6'], ['Slack', 3, 0.8, '#ff7aa8'], ['Spotify', 2, 0.6, '#9ad14b']],
+      film: [['Chrome', 12, 3.8, '#7cc4ff'], ['Docker', 6, 2.4, '#5fd4e6'], ['WindowServer', 4, 0.7, '#cfc6bd'], ['Slack', 2, 0.8, '#ff7aa8'], ['Mail', 1, 0.4, '#ffd166'], ['Finder', 1, 0.3, '#e8dccb']],
+      meet: [['Chrome', 31, 5.2, '#7cc4ff'], ['WindowServer', 9, 0.8, '#cfc6bd'], ['Docker', 6, 2.4, '#5fd4e6'], ['coreaudiod', 3, 0.1, '#ffd166'], ['Slack', 3, 0.8, '#ff7aa8'], ['Xcode', 1, 1.6, '#b79cff']]
+    }[s.ctx].map((x) => x.slice());
+    return s.hog ? this.hogify(sets) : sets;
+  }
+  hogify(list) { return list.map((x) => x[0] === 'Chrome' ? [x[0], 64, 9.1, x[3]] : x); }
+  pop(text) { clearTimeout(this.pt); this.setState({ peek: text }); this.pt = setTimeout(() => this.setState({ peek: '' }), 7000); }
+  renderVals() {
+    const s = this.state, list = this.apps();
+    const front = { code: 'Xcode', film: 'Chrome', meet: 'Chrome' }[s.ctx];
+    const radii = [92, 118, 144, 170, 192, 212];
+    const totalCpu = Math.min(99, list.reduce((t, x) => t + x[1], 0));
+    const planets = list.map((x, i) => {
+      const r = radii[i], sp = 0.15 + x[1] / 40, ang = s.t * sp + i * 1.7;
+      const d = Math.round(10 + Math.min(40, x[2] * 4.5));
+      const px = 233 + Math.cos(ang) * r, py = 233 + Math.sin(ang) * r;
+      return { name: x[0], short: x[0].length > 9 ? x[0].slice(0, 8) + '…' : x[0], cpu: x[1], ram: x[2] + ' GB', c: x[3], d, x: Math.round(px), y: Math.round(py), ly: Math.round(py + d / 2 + 3),
+        glow: x[0] === front ? '0 0 0 4px #000, 0 0 0 6px ' + x[3] : 'none', pick: () => this.setState({ sel: i }) };
+    });
+    const hogP = planets.find((p) => p.name === 'Chrome');
+    const chasing = s.hog && hogP;
+    const sel = s.sel >= 0 ? planets[s.sel] : null;
+    const sunD = Math.round(44 + totalCpu * 0.5);
+    let info = null;
+    if (s.peek) info = { name: 'Pumpkin says', line: s.peek };
+    else if (s.sel === 99) info = { name: 'Your Mac', line: 'CPU ' + totalCpu + '% · RAM ' + list.reduce((t, x) => t + x[2], 0).toFixed(1) + ' of 16 GB' };
+    else if (sel) info = { name: sel.name, line: 'CPU ' + sel.cpu + '% · RAM ' + sel.ram };
+    const catX = chasing ? Math.round(Math.max(20, Math.min(356, hogP.x - 45 + (hogP.x > 233 ? -40 : 40)))) : 188;
+    const catY = chasing ? Math.round(Math.max(20, Math.min(356, hogP.y - 45 + (hogP.y > 233 ? -40 : 40)))) : 384;
+    return {
+      orbits: radii.map((r) => ({ x: 233 - r, d: r * 2 })),
+      planets, cpu: totalCpu, sunD, sunC: totalCpu > 70 ? '#ff6b5a' : totalCpu > 40 ? '#f2b134' : '#ffd98a',
+      pickSun: () => this.setState({ sel: 99 }),
+      headline: s.hog ? 'Chrome is eating 9.1 GB' : 'CPU ' + totalCpu + '% · ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      hasInfo: !!info, info: info || { name: '', line: '' },
+      catX, catY, catMood: chasing ? 'surprised' : s.peek ? 'surprised' : 'idle',
+      catLx: chasing ? (hogP.x > catX + 45 ? 10 : -10) : -6, catLy: chasing ? (hogP.y > catY + 45 ? 6 : -6) : -5,
+      ctxBtns: [['code', 'Coding'], ['film', 'Watching a film'], ['meet', 'In a meeting']].map(([k, l]) => ({ label: l, on: String(k === s.ctx), pick: () => this.setState({ ctx: k, sel: -1 }) })),
+      evHog: () => { this.setState({ hog: true, sel: -1 }); this.pop('Got him! Chrome has 9 GB. Close some tabs?'); },
+      evCalm: () => { clearTimeout(this.pt); this.setState({ hog: false, sel: -1, peek: '' }); },
+      evDoor: () => this.pop('Front door just opened')
+    };
+  }
+}
+</script>
+</body>
+</html>

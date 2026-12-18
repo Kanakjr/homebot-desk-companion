@@ -1,0 +1,14 @@
+{
+    "id": "companion",
+    "name": "HomeBot Companion",
+    "description": "Sends what is playing on the cast screens to the HomeBot Companion on the Mac (the round desk board's movie mode) and carries its play, pause, seek and volume commands back.",
+    "version": "0.1.0",
+    "defaultEnabled": false,
+    "requires": ["remote"],
+    "env": [
+        { "name": "COMPANION_TOKEN", "required": true, "description": "COMPANION_CINEMA_TOKEN from ~/HomeServer/Apps/homebot-companion/.env" },
+        { "name": "COMPANION_HOST", "required": false, "description": "Companion host (default host.docker.internal)" },
+        { "name": "COMPANION_PORT", "required": false, "description": "Companion port (default 8345)" }
+    ],
+    "server": "server/index.js"
+}

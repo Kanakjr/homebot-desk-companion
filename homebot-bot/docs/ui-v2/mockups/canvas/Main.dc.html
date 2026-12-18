@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pumpkin home screen prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.ghost{position:absolute;background:transparent;border:0;padding:0;cursor:pointer;border-radius:50%;pointer-events:auto}
+.ghost:focus-visible,.pb:focus-visible,.sb:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:42px;border-radius:21px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 14px Inter,sans-serif;cursor:pointer;padding:0 14px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+.sb{border:0;cursor:pointer;pointer-events:auto;font-family:Inter,sans-serif}
+.enter{animation:enter .26s ease-out}
+@keyframes enter{from{opacity:0;transform:scale(.94)}}
+@media (prefers-reduced-motion: reduce){.enter{animation:none}}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 48px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 560px; display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: 40px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" role="application" aria-label="Round 466 pixel screen. Drag on it like a finger: swipe, hold, or drag the outer ring." onPointerDown="{{down}}" onPointerMove="{{move}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" onPointerCancel="{{up}}" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000; touch-action: none; cursor: grab; opacity: {{dim}}">
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{true}}">
+<div class="enter" style="position: absolute; inset: 0; pointer-events: none">
+<sc-for list="{{collar}}" as="c" hint-placeholder-count="8">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="233" cy="233" r="222" fill="none" stroke="{{c.color}}" stroke-width="{{c.w}}" stroke-linecap="round" stroke-dasharray="{{c.dash}}" transform="{{c.rot}}" opacity="{{c.op}}"></circle></svg>
+</sc-for>
+<div style="position: absolute; top: 24px; left: 0; right: 0; text-align: center; font: 500 17px Inter, sans-serif; color: #d6cdc4">{{clock}}</div>
+<div style="position: absolute; left: 51px; top: 74px; width: 364px; height: 364px; opacity: {{catOp}}; transition: opacity .3s">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{lx}}" ly="{{ly}}" hint-size="364px,364px"></dc-import>
+</div>
+<button class="ghost" aria-label="Pet Pumpkin. Press and hold for scenes." onClick="{{pet}}" style="left: 103px; top: 120px; width: 260px; height: 260px"></button>
+<button class="ghost" aria-label="Open lights and air" onClick="{{goAmb}}" style="left: 4px; top: 188px; width: 56px; height: 90px"></button>
+<button class="ghost" aria-label="Open music" onClick="{{goMedia}}" style="right: 4px; top: 188px; width: 56px; height: 90px"></button>
+<button class="ghost" aria-label="Open clock and news" onClick="{{goToday}}" style="left: 188px; top: 2px; width: 90px; height: 48px"></button>
+<button class="ghost" aria-label="Open Mac mini rings" onClick="{{goGlance}}" style="left: 188px; bottom: 2px; width: 90px; height: 50px"></button>
+<sc-if value="{{wheelOpen}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; inset: 0">
+<sc-for list="{{segs}}" as="s" hint-placeholder-count="5">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="233" cy="233" r="176" fill="none" stroke="{{s.color}}" stroke-width="{{s.w}}" stroke-dasharray="{{s.dash}}" transform="{{s.rot}}"></circle></svg>
+<div style="position: absolute; left: {{s.x}}px; top: {{s.y}}px; transform: translate(-50%, -50%); font: 600 17px Fredoka, sans-serif; color: {{s.fg}}">{{s.label}}</div>
+</sc-for>
+<div style="position: absolute; left: 133px; top: 203px; width: 200px; text-align: center; font: 600 22px Fredoka, sans-serif; color: #fff4ea">{{wheelLabel}}</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showDial}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; inset: 0; pointer-events: none">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="{{dial.r}}" fill="none" stroke="#24212a" stroke-width="{{dial.w}}" stroke-linecap="round" stroke-dasharray="{{dial.trackDash}}" transform="{{dial.trackRot}}"></circle>
+<circle cx="233" cy="233" r="{{dial.r}}" fill="none" stroke="{{dial.color}}" stroke-width="{{dial.w}}" stroke-linecap="round" stroke-dasharray="{{dial.fillDash}}" transform="{{dial.trackRot}}"></circle>
+<circle cx="{{dial.kx}}" cy="{{dial.ky}}" r="{{dial.kr}}" fill="#fff8f0" stroke="#000" stroke-width="3"></circle>
+</svg>
+</div>
+</sc-if>
+
+<sc-if value="{{isAmb}}" hint-placeholder-val="{{false}}">
+<div class="enter" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none">
+<div style="position: absolute; left: 113px; top: 113px; width: 240px; height: 240px; border-radius: 50%; background: #ffb547; opacity: {{glowOp}}"></div>
+<div style="display: flex; gap: 8px; position: relative">
+<sc-for list="{{chips}}" as="ch" hint-placeholder-count="3">
+<button class="sb" aria-pressed="{{ch.pressed}}" onClick="{{ch.pick}}" style="height: 34px; padding: 0 14px; border-radius: 17px; font-size: 14px; font-weight: 600; background: {{ch.bg}}; color: {{ch.fg}}">{{ch.name}}</button>
+</sc-for>
+</div>
+<div style="position: relative; font: 600 76px/1 Fredoka, sans-serif; color: #fff4e3">{{ambPct}}</div>
+<button class="sb" aria-pressed="{{lightOnStr}}" aria-label="Turn {{lightName}} on or off" onClick="{{toggleLight}}" style="position: relative; width: 68px; height: 68px; border-radius: 50%; background: {{bulbBg}}; color: {{bulbFg}}">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"></path><path d="M10 22h4"></path><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"></path></svg>
+</button>
+<button class="sb" onClick="{{cycleAir}}" style="position: relative; height: 34px; padding: 0 14px; border-radius: 17px; background: #17241f; color: #9fe3c0; font-size: 14px; font-weight: 600">Air 12 · {{air}}</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isMedia}}" hint-placeholder-val="{{false}}">
+<div class="enter" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none">
+<div style="font: 600 13px Inter, sans-serif; color: #8fe6f2; background: #10272b; padding: 6px 12px; border-radius: 14px">Spotify · Desk Echo</div>
+<div style="font: 600 28px/1.15 Fredoka, sans-serif; color: #f3fbfc; text-align: center; max-width: 280px">{{trackTitle}}</div>
+<div style="font: 400 16px Inter, sans-serif; color: #a9b7ba">{{trackArtist}}</div>
+<div style="display: flex; align-items: center; gap: 18px; margin-top: 6px">
+<button class="sb" aria-label="Previous track" onClick="{{prev}}" style="width: 52px; height: 52px; border-radius: 50%; background: #16191b; color: #e6f6f8"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"></path></svg></button>
+<button class="sb" aria-label="{{playLabel}}" onClick="{{playPause}}" style="width: 76px; height: 76px; border-radius: 50%; background: #5fd4e6; color: #04262b">
+<sc-if value="{{playing}}" hint-placeholder-val="{{true}}"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"></path></svg></sc-if>
+<sc-if value="{{paused}}" hint-placeholder-val="{{false}}"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"></path></svg></sc-if>
+</button>
+<button class="sb" aria-label="Next track" onClick="{{next}}" style="width: 52px; height: 52px; border-radius: 50%; background: #16191b; color: #e6f6f8"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"></path></svg></button>
+</div>
+<div style="font: 500 13px Inter, sans-serif; color: #8fa3a7">Volume {{vol}}%</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isGlance}}" hint-placeholder-val="{{false}}">
+<div class="enter" style="position: absolute; inset: 0; pointer-events: none">
+<sc-for list="{{rings}}" as="g" hint-placeholder-count="4">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="{{g.track}}" stroke-width="24"></circle>
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="{{g.color}}" stroke-width="24" stroke-linecap="round" stroke-dasharray="{{g.dash}}" transform="rotate(-90 233 233)" style="transition: stroke-dasharray .6s ease"></circle>
+</svg>
+<div style="position: absolute; left: 242px; top: {{g.ly}}px; font: 700 11px/14px Inter, sans-serif; color: #141214; letter-spacing: .04em">{{g.label}}</div>
+</sc-for>
+<button class="ghost" aria-label="Show the next stat" onClick="{{nextStat}}" style="left: 143px; top: 143px; width: 180px; height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #f3ece5">
+<span style="font: 600 13px Inter, sans-serif; color: {{verdictColor}}">{{verdict}}</span>
+<span style="font: 600 50px/1.05 Fredoka, sans-serif">{{focusVal}}</span>
+<span style="font: 500 13px Inter, sans-serif; color: #b9afa6">{{focusDetail}}</span>
+</button>
+</div>
+</sc-if>
+
+<sc-if value="{{isToday}}" hint-placeholder-val="{{false}}">
+<div class="enter" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none">
+<div style="font: 500 16px Inter, sans-serif; color: #b9afa6">{{dateStr}}</div>
+<div style="font: 600 92px/1 Fredoka, sans-serif; color: #fff4ea">{{clock}}</div>
+<div style="display: flex; gap: 8px; margin-top: 6px">
+<span style="padding: 6px 12px; border-radius: 14px; background: #1c1a1f; font: 500 14px Inter, sans-serif">23° · 48%</span>
+<span style="padding: 6px 12px; border-radius: 14px; background: #17241f; color: #9fe3c0; font: 500 14px Inter, sans-serif">Air good</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; margin-top: 8px">
+<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="13" fill="none" stroke="#2a2630" stroke-width="5"></circle><circle cx="17" cy="17" r="13" fill="none" stroke="#c3a6ff" stroke-width="5" stroke-linecap="round" stroke-dasharray="52 82" transform="rotate(-90 17 17)"></circle></svg>
+<span style="font: 500 14px Inter, sans-serif; color: #d8cfe8">3D print 64% · 38 min</span>
+</div>
+<div style="font: 500 14px Inter, sans-serif; color: {{newsColor}}; margin-top: 4px">{{news}}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isMovie}}" hint-placeholder-val="{{false}}">
+<div class="enter" style="position: absolute; inset: 0; pointer-events: none">
+<div style="position: absolute; top: 46px; left: 0; right: 0; text-align: center; font: 600 12px Inter, sans-serif; letter-spacing: .08em; color: #ffb38a">MOVIE · LIGHTS DIMMED</div>
+<div style="position: absolute; left: 128px; top: 78px; width: 210px; height: 210px">
+<dc-import name="Cat" mood="{{movieMood}}" lx="{{zero}}" ly="{{movieLook}}" hint-size="210px,210px"></dc-import>
+</div>
+<button class="ghost" aria-label="{{moviePlayLabel}}" onClick="{{moviePlay}}" style="left: 143px; top: 90px; width: 180px; height: 180px"></button>
+<button class="sb" aria-label="Back 10 seconds" onClick="{{back10}}" style="position: absolute; left: 50px; top: 207px; width: 52px; height: 52px; border-radius: 50%; background: #1a1719; color: #f3ece5; font-size: 14px; font-weight: 600">−10</button>
+<button class="sb" aria-label="Forward 30 seconds" onClick="{{fwd30}}" style="position: absolute; right: 50px; top: 207px; width: 52px; height: 52px; border-radius: 50%; background: #1a1719; color: #f3ece5; font-size: 14px; font-weight: 600">+30</button>
+<div style="position: absolute; top: 296px; left: 83px; width: 300px; text-align: center">
+<div style="font: 600 24px/1.1 Fredoka, sans-serif; color: #fff4ea">{{movieBig}}</div>
+<div style="font: 500 14px/1.6 Inter, sans-serif; color: #b9afa6">{{movieSub}}</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 0; right: 0; bottom: 64px; display: flex; justify-content: center; pointer-events: none">
+<div style="padding: 8px 16px; border-radius: 18px; background: #f3ece5; color: #1a1410; font: 600 14px Inter, sans-serif">{{toast}}</div>
+</div>
+</sc-if>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Drag on the screen like a finger. Swipe, press and hold Pumpkin, or drag the outer ring. Overlays drift back to Pumpkin after 12 seconds.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; min-width: 0">
+<div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Pumpkin is the home screen</h1>
+<p style="margin: 0; font-size: 16px; line-height: 1.55; color: #b9afa6">No pages to scroll. Pumpkin lives in the middle, and everything else slides in from the edge it belongs to. The thin collar around the rim tells you, without reading, where something is going on.</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">TRY A GESTURE</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button class="pb" onClick="{{goAmb}}">→ Swipe right: lights and air</button>
+<button class="pb" onClick="{{goMedia}}">← Swipe left: music</button>
+<button class="pb" onClick="{{goGlance}}">↑ Swipe up: Mac mini rings</button>
+<button class="pb" onClick="{{goToday}}">↓ Swipe down: clock and news</button>
+<button class="pb" onClick="{{openWheel}}">Hold Pumpkin: scene wheel</button>
+<button class="pb" onClick="{{goHome}}">Back to Pumpkin</button>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">MAKE SOMETHING HAPPEN</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button class="pb" aria-pressed="{{film}}" onClick="{{toggleFilm}}">A film starts playing</button>
+<button class="pb" aria-pressed="{{musicOn}}" onClick="{{toggleMusic}}">Music is playing</button>
+<button class="pb" aria-pressed="{{doorStr}}" onClick="{{toggleDoor}}">The front door opens</button>
+<button class="pb" aria-pressed="{{hotStr}}" onClick="{{toggleHot}}">The Mac mini runs hot</button>
+<button class="pb" aria-pressed="{{nightStr}}" onClick="{{toggleNight}}">It is late at night</button>
+<button class="pb" onClick="{{petBtn}}">Pet Pumpkin</button>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">READING THE COLLAR</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 14px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="flex: none; width: 22px; height: 6px; border-radius: 3px; background: #ffb547"></span><span>Left, amber: lights on. Longer means brighter.</span></div>
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="flex: none; width: 22px; height: 6px; border-radius: 3px; background: #5fd4e6"></span><span>Right, cyan: music is playing.</span></div>
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="flex: none; width: 22px; height: 6px; border-radius: 3px; background: #7ed69a"></span><span>Bottom: Mac mini health. Green is fine, red needs a look.</span></div>
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="flex: none; width: 22px; height: 6px; border-radius: 3px; background: #fff1c2"></span><span>Top, bright: something new. Pumpkin looks toward it.</span></div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = {
+      screen: 'home', wheel: false, hover: -1,
+      lights: [{ name: 'Desk', on: true, b: 64 }, { name: 'Room', on: false, b: 40 }, { name: 'Strip', on: true, b: 30 }],
+      sel: 0, air: 'Auto', playing: true, vol: 42, track: 0,
+      cpu: 23, ram: 61, disk: 48, temp: 52, focus: -1,
+      door: false, hot: false, night: false,
+      mPlaying: true, pos: 4520, seek: -1,
+      mood: '', blink: false, lx: 0, ly: 0, toast: ''
+    };
+    this.g = null; this.lastTouch = Date.now(); this.lastGesture = 0;
+  }
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.calm = this.mq.matches;
+    this.onMq = (e) => { this.calm = e.matches; };
+    if (this.mq.addEventListener) this.mq.addEventListener('change', this.onMq);
+    this.n = 0;
+    this.iv = setInterval(() => this.tick(), 400);
+  }
+  componentWillUnmount() {
+    clearInterval(this.iv); clearTimeout(this.lp);
+    if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener('change', this.onMq);
+  }
+  tick() {
+    const s = this.state, now = Date.now(), u = {};
+    this.n++;
+    if (s.toast && now > this.toastUntil) u.toast = '';
+    if (s.mood && now > this.moodUntil) u.mood = '';
+    if (['ambience', 'media', 'glance', 'today'].includes(s.screen) && !this.g && now - this.lastTouch > 12000) u.screen = 'home';
+    if (s.screen === 'movie' && s.mPlaying && s.seek < 0) u.pos = Math.min(9960, s.pos + 0.4);
+    if (this.n % 5 === 0) {
+      const j = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v + (Math.random() * 8 - 4))));
+      u.cpu = s.hot ? j(s.cpu, 84, 97) : j(s.cpu, 12, 40);
+      u.temp = s.hot ? j(s.temp, 86, 94) : j(s.temp, 46, 58);
+      u.ram = j(s.ram, 55, 70);
+    }
+    if (!this.calm && !s.night) {
+      const r = Math.random();
+      if (!s.blink && r < 0.06) { u.blink = true; setTimeout(() => this.setState({ blink: false }), 150); }
+      else if (r < 0.1) { u.lx = [-10, -5, 0, 5, 10][Math.floor(Math.random() * 5)]; u.ly = [-4, 0, 0, 4][Math.floor(Math.random() * 4)]; }
+    }
+    this.setState(u);
+  }
+  say(t) { this.toastUntil = Date.now() + 2600; this.setState({ toast: t }); }
+  feel(m, ms) { this.moodUntil = Date.now() + ms; this.setState({ mood: m }); }
+  go(screen) { this.lastTouch = Date.now(); this.setState({ screen: screen, wheel: false, hover: -1, focus: -1 }); }
+  guard() { return Date.now() - this.lastGesture < 400; }
+  loc(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * 466 / r.width, y: (e.clientY - r.top) * 466 / r.height };
+  }
+  ang(p) { return (Math.atan2(p.x - 233, -(p.y - 233)) * 180 / Math.PI + 360) % 360; }
+  down(e) {
+    const p = this.loc(e), s = this.state, r = Math.hypot(p.x - 233, p.y - 233);
+    this.lastTouch = Date.now();
+    this.g = { x0: p.x, y0: p.y, x: p.x, y: p.y, mode: 'swipe', moved: false };
+    if (s.wheel) { this.g.mode = 'wheel'; this.wheelAt(p); return; }
+    if ((s.screen === 'ambience' || s.screen === 'media' || s.screen === 'movie') && r >= 168) { this.g.mode = 'dial'; this.dialAt(p); return; }
+    if ((s.screen === 'home' || s.screen === 'movie') && r < 165) {
+      clearTimeout(this.lp);
+      this.lp = setTimeout(() => {
+        if (!this.g || this.g.moved) return;
+        if (this.state.screen === 'movie') { this.g = null; this.lastGesture = Date.now(); this.go('home'); this.say('Left movie mode'); return; }
+        this.g.mode = 'wheel'; this.setState({ wheel: true, hover: -1 });
+      }, 480);
+    }
+  }
+  move(e) {
+    if (!this.g) return;
+    const p = this.loc(e); this.g.x = p.x; this.g.y = p.y;
+    if (this.g.mode === 'dial') return this.dialAt(p);
+    if (this.g.mode === 'wheel') return this.wheelAt(p);
+    if (Math.hypot(p.x - this.g.x0, p.y - this.g.y0) > 12) { this.g.moved = true; clearTimeout(this.lp); }
+  }
+  up() {
+    clearTimeout(this.lp);
+    const g = this.g; this.g = null;
+    if (!g) return;
+    const s = this.state;
+    if (g.mode === 'wheel') {
+      this.lastGesture = Date.now();
+      const h = s.hover; this.setState({ wheel: false, hover: -1 });
+      if (h >= 0) this.runScene(h);
+      return;
+    }
+    if (g.mode === 'dial') {
+      this.lastGesture = Date.now();
+      if (s.seek >= 0) this.setState({ pos: s.seek, seek: -1 });
+      return;
+    }
+    const dx = g.x - g.x0, dy = g.y - g.y0;
+    if (Math.hypot(dx, dy) < 40) return;
+    this.lastGesture = Date.now();
+    const horiz = Math.abs(dx) > Math.abs(dy);
+    if (s.screen === 'home') this.go(horiz ? (dx > 0 ? 'ambience' : 'media') : (dy < 0 ? 'glance' : 'today'));
+    else if (s.screen !== 'movie') this.go('home');
+  }
+  dialAt(p) {
+    const s = this.state, a = this.ang(p);
+    if (s.screen === 'movie') { this.setState({ seek: Math.round(a / 360 * 9960) }); return; }
+    let rel = (a - 210 + 360) % 360;
+    if (rel > 300) rel = rel > 330 ? 0 : 300;
+    const pct = Math.round(rel / 3);
+    if (s.screen === 'ambience') {
+      const lights = s.lights.map((l, i) => i === s.sel ? { ...l, b: Math.max(1, pct), on: pct > 0 } : l);
+      this.setState({ lights });
+    } else this.setState({ vol: pct });
+  }
+  wheelAt(p) {
+    const r = Math.hypot(p.x - 233, p.y - 233);
+    const h = r < 80 ? -1 : Math.floor(((this.ang(p) + 36) % 360) / 72);
+    if (h !== this.state.hover) this.setState({ hover: h });
+  }
+  runScene(i) {
+    const s = this.state;
+    const set = (b, on) => s.lights.map((l) => ({ ...l, b: b, on: on }));
+    if (i === 0) { this.setState({ lights: set(12, true), screen: 'movie', mPlaying: true }); this.say('Movie scene on'); }
+    if (i === 1) { this.setState({ lights: set(40, true) }); this.say('Chill scene on'); this.feel('happy', 1600); }
+    if (i === 2) { this.setState({ lights: set(100, true) }); this.say('Focus scene on'); }
+    if (i === 3) { this.setState({ lights: set(1, false), playing: false }); this.say('Good night'); this.feel('sleep', 4000); }
+    if (i === 4) { this.setState({ lights: set(s.lights[0].b, false), playing: false }); this.say('Everything off'); }
+  }
+  fmt(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60;
+    return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
+  }
+  arc(r, start, sweep) {
+    const C = 2 * Math.PI * r;
+    return { dash: (C * sweep / 360).toFixed(1) + ' ' + C.toFixed(1), rot: 'rotate(' + (start - 90) + ' 233 233)' };
+  }
+  renderVals() {
+    const s = this.state, scr = s.screen;
+    const light = s.lights[s.sel];
+    const anyOn = s.lights.filter((l) => l.on);
+    const lightFrac = anyOn.length ? anyOn.reduce((t, l) => t + l.b, 0) / anyOn.length / 100 : 0;
+    const now = new Date();
+    const clock = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
+
+    const collar = [];
+    const seg = (center, span, color, live, frac) => {
+      const st = center - span / 2;
+      const t = this.arc(222, st, span);
+      collar.push({ color: '#2a262c', w: 6, dash: t.dash, rot: t.rot, op: 1 });
+      if (live) {
+        const f = this.arc(222, st, Math.max(4, span * frac));
+        collar.push({ color: color, w: 16, dash: f.dash, rot: f.rot, op: 0.22 });
+        collar.push({ color: color, w: 6, dash: f.dash, rot: f.rot, op: 1 });
+      }
+    };
+    seg(270, 76, '#ffb547', anyOn.length > 0, Math.max(0.15, lightFrac));
+    seg(90, 76, '#5fd4e6', s.playing, 1);
+    seg(180, 76, s.hot ? '#ff5f5f' : '#7ed69a', true, 1);
+    seg(0, 40, '#fff1c2', s.door, 1);
+
+    let lx = s.lx, ly = s.ly;
+    if (s.door) { lx = 0; ly = -7; }
+    else if (s.hot) { lx = 0; ly = 6; }
+    if (s.wheel && s.hover >= 0) { const a = s.hover * 72 * Math.PI / 180; lx = Math.round(Math.sin(a) * 11); ly = Math.round(-Math.cos(a) * 6); }
+    let mood = s.mood || (s.night ? 'sleep' : s.hot ? 'worried' : 'idle');
+    if (s.blink && (mood === 'idle' || mood === 'worried')) mood = 'blink';
+
+    const scenes = ['Movie', 'Chill', 'Focus', 'Sleep', 'All off'];
+    const segs = scenes.map((label, i) => {
+      const t = this.arc(176, i * 72 - 36 + 3, 66);
+      const c = i * 72 * Math.PI / 180;
+      const on = s.hover === i;
+      return { label, dash: t.dash, rot: t.rot, color: on ? '#f2994a' : '#221e24', w: on ? 84 : 72, fg: on ? '#1d1006' : '#f3ece5', x: Math.round(233 + Math.sin(c) * 176), y: Math.round(233 - Math.cos(c) * 176) };
+    });
+
+    let dial = null;
+    const isAmb = scr === 'ambience', isMedia = scr === 'media', isMovie = scr === 'movie';
+    const mkDial = (r, w, start, sweep, frac, color, kr) => {
+      const tr = this.arc(r, start, sweep), fl = this.arc(r, start, Math.max(0.5, sweep * frac));
+      const ka = (start + sweep * frac) * Math.PI / 180;
+      return { r, w, color, kr, trackDash: tr.dash, trackRot: tr.rot, fillDash: fl.dash, kx: (233 + Math.sin(ka) * r).toFixed(1), ky: (233 - Math.cos(ka) * r).toFixed(1) };
+    };
+    const ambPctNum = light.on ? light.b : 0;
+    const movieSec = s.seek >= 0 ? s.seek : s.pos;
+    if (isAmb) dial = mkDial(205, 24, 210, 300, ambPctNum / 100, '#ffb547', 15);
+    if (isMedia) dial = mkDial(205, 24, 210, 300, s.vol / 100, '#5fd4e6', 15);
+    if (isMovie) dial = mkDial(216, 12, 0, 359.9, movieSec / 9960, '#f2994a', s.seek >= 0 ? 14 : 9);
+
+    const tracks = [{ t: 'Nightcall', a: 'Kavinsky' }, { t: 'Midnight City', a: 'M83' }, { t: 'Intro', a: 'The xx' }];
+    const tr = tracks[s.track % tracks.length];
+
+    const metrics = [
+      { label: 'CPU', val: s.cpu, unit: '%', color: '#ff9b6a', r: 200, detail: 'Mac mini CPU' },
+      { label: 'RAM', val: s.ram, unit: '%', color: '#ffd166', r: 172, detail: (s.ram * 0.16).toFixed(1) + ' of 16 GB' },
+      { label: 'DISK', val: s.disk, unit: '%', color: '#7cc4ff', r: 144, detail: 'SSD used' },
+      { label: 'TEMP', val: s.temp, unit: '°', color: '#c3a6ff', r: 116, detail: 'CPU die' }
+    ];
+    const worst = s.hot ? 0 : 1;
+    const fm = metrics[s.focus >= 0 ? s.focus : worst];
+    const rings = metrics.map((m) => {
+      const C = 2 * Math.PI * m.r;
+      return { r: m.r, color: m.color, track: '#1f1c22', dash: (C * m.val / 100).toFixed(1) + ' ' + C.toFixed(1), label: m.label + ' ' + m.val + m.unit, ly: 233 - m.r - 7 };
+    });
+
+    const remain = 9960 - movieSec;
+    const ends = new Date(Date.now() + remain * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+    return {
+      down: (e) => this.down(e), move: (e) => this.move(e), up: (e) => this.up(e),
+      dim: s.night ? 0.55 : 1,
+      isHome: scr === 'home', isAmb, isMedia, isMovie, isGlance: scr === 'glance', isToday: scr === 'today',
+      wheelOpen: s.wheel, segs, wheelLabel: s.hover >= 0 ? scenes[s.hover] : 'Slide to a scene',
+      collar, clock, catOp: s.wheel ? 0.3 : 1, catMood: mood, lx, ly, zero: 0,
+      pet: () => { if (this.guard()) return; this.feel('happy', 1600); },
+      petBtn: () => { if (scr !== 'home') this.go('home'); this.feel('happy', 1600); },
+      goAmb: () => this.go('ambience'), goMedia: () => this.go('media'), goGlance: () => this.go('glance'), goToday: () => this.go('today'), goHome: () => this.go('home'),
+      openWheel: () => { this.go('home'); this.setState({ wheel: true, hover: -1 }); },
+      showDial: !!dial, dial: dial || { r: 0, w: 0, color: '#000', kr: 0, trackDash: '0 1', trackRot: '', fillDash: '0 1', kx: 0, ky: 0 },
+      chips: s.lights.map((l, i) => ({ name: l.name, pressed: String(i === s.sel), bg: i === s.sel ? '#ffb547' : '#1c1a1f', fg: i === s.sel ? '#1d1206' : '#e9e2da', pick: () => { this.lastTouch = Date.now(); this.setState({ sel: i }); } })),
+      ambPct: light.on ? light.b + '%' : 'Off', lightName: light.name, lightOnStr: String(light.on),
+      glowOp: (ambPctNum / 100 * 0.32).toFixed(2), bulbBg: light.on ? '#ffb547' : '#1c1a1f', bulbFg: light.on ? '#1d1206' : '#e9e2da',
+      toggleLight: () => { this.lastTouch = Date.now(); this.setState({ lights: s.lights.map((l, i) => i === s.sel ? { ...l, on: !l.on } : l) }); },
+      air: s.air, cycleAir: () => { this.lastTouch = Date.now(); const m = ['Auto', 'Silent', 'Favorite']; this.setState({ air: m[(m.indexOf(s.air) + 1) % 3] }); },
+      trackTitle: tr.t, trackArtist: tr.a, vol: s.vol, playing: s.playing, paused: !s.playing, playLabel: s.playing ? 'Pause' : 'Play',
+      playPause: () => { this.lastTouch = Date.now(); this.setState({ playing: !s.playing }); },
+      prev: () => { this.lastTouch = Date.now(); this.setState({ track: (s.track + 2) % 3, playing: true }); },
+      next: () => { this.lastTouch = Date.now(); this.setState({ track: (s.track + 1) % 3, playing: true }); },
+      rings, verdict: s.hot ? 'Running hot' : 'All good', verdictColor: s.hot ? '#ff8080' : '#7ed69a',
+      focusVal: fm.val + fm.unit, focusDetail: fm.label === 'CPU' || fm.label === 'TEMP' ? fm.label + ' · ' + fm.detail : fm.label + ' · ' + fm.detail,
+      nextStat: () => { this.lastTouch = Date.now(); this.setState({ focus: ((s.focus >= 0 ? s.focus : worst) + 1) % 4 }); },
+      dateStr: now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' }),
+      news: s.door ? 'Front door opened · just now' : 'All quiet at home', newsColor: s.door ? '#fff1c2' : '#a59d97',
+      movieMood: s.mPlaying ? 'idle' : 'sleep', movieLook: -5,
+      moviePlayLabel: s.mPlaying ? 'Pause the film' : 'Play the film',
+      moviePlay: () => { if (this.guard()) return; this.setState({ mPlaying: !s.mPlaying }); },
+      back10: () => this.setState({ pos: Math.max(0, s.pos - 10) }), fwd30: () => this.setState({ pos: Math.min(9960, s.pos + 30) }),
+      movieBig: s.seek >= 0 ? 'Jump to ' + this.fmt(s.seek) : s.mPlaying ? 'Dune: Part Two' : 'Paused',
+      movieSub: this.fmt(remain) + ' left · ends ' + ends,
+      hasToast: !!s.toast, toast: s.toast,
+      film: String(isMovie), toggleFilm: () => { if (isMovie) { this.go('home'); } else { this.setState({ screen: 'movie', mPlaying: true, wheel: false }); this.say('Film started'); } },
+      musicOn: String(s.playing), toggleMusic: () => this.setState({ playing: !s.playing }),
+      doorStr: String(s.door), toggleDoor: () => { const d = !s.door; this.setState({ door: d }); if (d) { this.say('Front door opened'); this.feel('surprised', 1500); } },
+      hotStr: String(s.hot), toggleHot: () => { const h = !s.hot; this.setState({ hot: h, cpu: h ? 91 : 24, temp: h ? 90 : 52 }); if (h) this.say('Mac mini is hot'); },
+      nightStr: String(s.night), toggleNight: () => this.setState({ night: !s.night })
+    };
+  }
+}
+</script>
+</body>
+</html>

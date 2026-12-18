@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 2, Liquid</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.pb:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" role="application" aria-label="Round screen filled with liquid. Drag sideways to tilt it, press and hold to show the numbers." onPointerDown="{{down}}" onPointerMove="{{move}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000; touch-action: none; cursor: grab; opacity: {{dim}}">
+<div style="position: absolute; left: 0; right: 0; top: 34px; text-align: center; font: 500 14px Inter, sans-serif; color: #9c948c">{{clock}}</div>
+<div style="position: absolute; left: {{catX}}px; top: {{catY}}px; width: 150px; height: 150px; transition: top .6s ease">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{zero}}" ly="{{catLook}}" hint-size="150px,150px"></dc-import>
+</div>
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<path d="{{backWave}}" fill="{{liq}}" opacity=".35"></path>
+<path d="{{frontWave}}" fill="{{liq}}" opacity=".82"></path>
+<rect x="0" y="{{sedY}}" width="466" height="{{sedH}}" fill="#2b2219"></rect>
+<rect x="0" y="{{sedY}}" width="466" height="3" fill="#4a3a2a"></rect>
+</svg>
+<sc-for list="{{bubbles}}" as="b" hint-placeholder-count="8">
+<div style="position: absolute; left: {{b.x}}px; top: {{b.y}}px; width: {{b.d}}px; height: {{b.d}}px; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); box-sizing: border-box"></div>
+</sc-for>
+<div style="position: absolute; left: {{buoyX}}px; top: {{buoyY}}px; transform: translate(-50%, -100%); padding: 5px 11px; border-radius: 12px; background: #f3ece5; color: #1a1410; font: 700 12px Inter, sans-serif; letter-spacing: .04em">{{app}}</div>
+<sc-if value="{{peekText}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 83px; width: 300px; top: 92px; display: flex; justify-content: center"><div style="padding: 9px 14px; border-radius: 16px; background: #f3ece5; color: #1a1410; font: 600 14px/1.35 Inter, sans-serif; text-align: center">{{peekText}}</div></div>
+</sc-if>
+<sc-if value="{{reveal}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 98px; top: 128px; width: 270px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; padding: 18px; box-sizing: border-box; border-radius: 28px; background: rgba(0,0,0,.72)">
+<sc-for list="{{nums}}" as="n" hint-placeholder-count="4">
+<div style="text-align: center"><div style="font: 600 36px/1 Fredoka, sans-serif; color: #fff4ea">{{n.v}}</div><div style="font: 600 12px Inter, sans-serif; color: {{n.c}}; margin-top: 4px">{{n.k}}</div></div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Drag sideways to tilt (on the board this is the real tilt sensor). Press and hold still to bring the numbers up.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 2</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Liquid</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">No numbers until you ask. The screen is a little tank: how full it is shows RAM, bubbles show CPU, the colour shows heat, waves show network, and the sediment at the bottom is your disk. You read it the way you read a glass of water. Pumpkin surfaces through the water when something happens.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">WHAT YOU'RE DOING</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ctxBtns}}" as="b" hint-placeholder-count="6"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evHot}}">Mac starts to overheat</button>
+<button class="pb" onClick="{{evDl}}">Big download starts</button>
+<button class="pb" onClick="{{evDoor}}">Front door opens</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Tilt the board</b>: the water sloshes (just for fun)</div>
+<div><b style="color: #fff4ea">Press and hold</b>: numbers float up</div>
+<div><b style="color: #fff4ea">Tap the floating app tag</b>: controls for that app</div>
+<div><b style="color: #fff4ea">Tap Pumpkin</b>: read his message</div>
+<div><b style="color: #fff4ea">Swipe up</b>: drain the tank to show lights and scenes</div>
+<div><b style="color: #fff4ea">Shake</b>: stir it up, Pumpkin gets dizzy</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">Level, bubbles, waves, sediment</b>: RAM, CPU, network and disk from the companion (psutil), every 2 s</div>
+<div><b style="color: #fff4ea">Colour</b>: macOS thermal state from the companion</div>
+<div><b style="color: #fff4ea">Floating tag</b>: front app from the companion</div>
+<div><b style="color: #fff4ea">Slosh</b>: the board's own tilt sensor, no network needed</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { ctx: 'code', ph: 0, tilt: 0, ram: 0.68, cpu: 55, net: 6, hot: false, reveal: false, peek: '', peekMood: 'idle', bubbles: [] };
+    this.g = null;
+  }
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.iv = setInterval(() => this.tick(), 70);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.pt); clearTimeout(this.ht); }
+  tick() {
+    const s = this.state, calm = this.mq && this.mq.matches;
+    const level = this.level();
+    const n = Math.round(3 + s.cpu / 7);
+    let bs = s.bubbles.slice(0, n);
+    while (bs.length < n) bs.push({ x: 60 + Math.random() * 346, y: 440 - Math.random() * 120, d: 6 + Math.random() * 12, v: 1 + Math.random() * 2 });
+    if (!calm) bs = bs.map((b) => (b.y < level + 6 ? { x: 60 + Math.random() * 346, y: 430, d: 6 + Math.random() * 12, v: 1 + Math.random() * 2 } : { ...b, y: b.y - b.v * (0.6 + s.cpu / 50), x: b.x + Math.sin((b.y + b.x) / 20) * 0.6 }));
+    const u = { bubbles: bs, ph: calm ? s.ph : s.ph + 0.09 + s.net / 120, tilt: this.g ? s.tilt : s.tilt * 0.9 };
+    if (Math.random() < 0.03) {
+      const t = { code: [0.68, 55, 6], film: [0.55, 18, 14], music: [0.5, 8, 2], meet: [0.62, 40, 10], idle: [0.42, 5, 1], night: [0.38, 3, 0] }[s.ctx];
+      u.ram = s.hot ? 0.8 : t[0] + (Math.random() * 0.04 - 0.02); u.cpu = s.hot ? 92 : Math.max(2, t[1] + Math.round(Math.random() * 10 - 5)); if (!this.dl) u.net = t[2];
+    }
+    this.setState(u);
+  }
+  level() { return 466 - 380 * this.state.ram - 40; }
+  wave(off, amp, k) {
+    const s = this.state, L = this.level(), pts = [];
+    for (let x = 0; x <= 466; x += 14) {
+      const y = L + s.tilt * (x - 233) / 233 * 60 + amp * Math.sin(x / 48 + s.ph * k + off) + amp * 0.45 * Math.sin(x / 21 - s.ph * 1.4 * k);
+      pts.push(x + ' ' + y.toFixed(1));
+    }
+    return 'M' + pts.join(' L') + ' L466 466 L0 466 Z';
+  }
+  loc(e) { const r = e.currentTarget.getBoundingClientRect(); return { x: (e.clientX - r.left) * 466 / r.width, y: (e.clientY - r.top) * 466 / r.height }; }
+  down(e) {
+    const p = this.loc(e); this.g = { x0: p.x, y0: p.y, moved: false };
+    clearTimeout(this.ht); this.ht = setTimeout(() => { if (this.g && !this.g.moved) this.setState({ reveal: true }); }, 380);
+  }
+  move(e) {
+    if (!this.g) return; const p = this.loc(e), dx = p.x - this.g.x0;
+    if (Math.abs(dx) > 10 || Math.abs(p.y - this.g.y0) > 10) { this.g.moved = true; clearTimeout(this.ht); }
+    if (this.g.moved) this.setState({ tilt: Math.max(-1, Math.min(1, dx / 160)) });
+  }
+  up() {
+    if (!this.g) return; clearTimeout(this.ht);
+    if (!this.g.moved && this.state.peek) { clearTimeout(this.pt); this.setState({ peek: '', peekMood: 'idle' }); }
+    this.g = null; if (this.state.reveal) this.setState({ reveal: false });
+  }
+  pop(text, mood) { clearTimeout(this.pt); this.setState({ peek: text, peekMood: mood }); this.pt = setTimeout(() => this.setState({ peek: '', peekMood: 'idle' }), 6000); }
+  renderVals() {
+    const s = this.state, L = this.level(), night = s.ctx === 'night';
+    const liq = s.hot ? '#ff5f5f' : night ? '#3b3a7a' : s.cpu > 50 ? '#f2b134' : '#3fc1c9';
+    const ctxs = { code: ['XCODE', 'Coding'], film: ['CINEMA · 1:12 LEFT', 'Watching a film'], music: ['SPOTIFY · NIGHTCALL', 'Music on'], meet: ['MEET · 18 MIN', 'In a meeting'], idle: ['AWAY', 'Away from desk'], night: ['NIGHT', 'Late night'] };
+    const disk = 0.48, sedH = Math.round(20 + 50 * disk);
+    const bx = 233 + Math.sin(s.ph * 0.3) * 70;
+    const by = L + s.tilt * (bx - 233) / 233 * 60 + 9 * Math.sin(bx / 48 + s.ph) - 2;
+    const peeking = !!s.peek;
+    const amp = 3 + s.net * 1.1;
+    return {
+      down: (e) => this.down(e), move: (e) => this.move(e), up: (e) => this.up(e),
+      dim: night ? 0.6 : 1,
+      clock: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      backWave: this.wave(1.7, amp * 0.8, 0.8), frontWave: this.wave(0, amp, 1),
+      liq, sedY: 466 - sedH, sedH,
+      bubbles: s.bubbles.map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), d: Math.round(b.d) })),
+      app: ctxs[s.ctx][0], buoyX: Math.round(bx), buoyY: Math.round(by),
+      catX: 158, catY: peeking ? Math.round(L - 95) : 480, catMood: s.peekMood, catLook: -4, zero: 0,
+      peekText: s.peek, reveal: s.reveal,
+      nums: [
+        { k: 'RAM', v: Math.round(s.ram * 100) + '%', c: '#7fdde3' },
+        { k: 'CPU', v: s.cpu + '%', c: '#ffd27a' },
+        { k: 'DISK', v: Math.round(disk * 100) + '%', c: '#c9a77e' },
+        { k: 'NET MB/s', v: String(s.net), c: '#a9b6ff' }
+      ],
+      ctxBtns: Object.keys(ctxs).map((k) => ({ label: ctxs[k][1], on: String(k === s.ctx), pick: () => { this.dl = false; this.setState({ ctx: k, hot: false }); } })),
+      evHot: () => { this.setState({ hot: true, cpu: 92, ram: 0.8 }); this.pop('I\u2019m sweating. CPU at 92%', 'worried'); setTimeout(() => this.setState({ hot: false }), 9000); },
+      evDl: () => { this.dl = true; this.setState({ net: 30 }); this.pop('Big download · 84 MB/s', 'surprised'); setTimeout(() => { this.dl = false; }, 8000); },
+      evDoor: () => this.pop('Front door just opened', 'surprised')
+    };
+  }
+}
+</script>
+</body>
+</html>

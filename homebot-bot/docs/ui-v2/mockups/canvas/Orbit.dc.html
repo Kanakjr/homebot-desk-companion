@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 1, Orbit</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.ghost{position:absolute;background:transparent;border:0;padding:0;cursor:pointer;border-radius:50%}
+.ghost:focus-visible,.pb:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+.peek{transition:top .45s cubic-bezier(.3,1.4,.5,1)}
+@media (prefers-reduced-motion: reduce){.peek{transition:none}}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" role="application" aria-label="Round screen. Twist around the rim to change what the rings focus on." onPointerDown="{{down}}" onPointerMove="{{move}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000; touch-action: none; cursor: grab">
+<div style="position: absolute; inset: 0; opacity: {{ringOp}}; transition: opacity .5s">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="222" fill="none" stroke="#1d1a20" stroke-width="8"></circle>
+<circle cx="233" cy="233" r="222" fill="none" stroke="{{ctx.color}}" stroke-width="8" stroke-linecap="round" stroke-dasharray="{{ctxDash}}" transform="rotate(-90 233 233)"></circle>
+</svg>
+<sc-for list="{{rings}}" as="g" hint-placeholder-count="4">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0; opacity: {{g.op}}; transition: opacity .3s">
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="#1d1a20" stroke-width="22"></circle>
+<circle cx="233" cy="233" r="{{g.r}}" fill="none" stroke="{{g.color}}" stroke-width="22" stroke-linecap="round" stroke-dasharray="{{g.dash}}" transform="rotate(-90 233 233)" style="transition: stroke-dasharray .8s ease"></circle>
+</svg>
+</sc-for>
+<button class="ghost" aria-label="Show the top processes for {{lens.k}}" onClick="{{toggleDetail}}" style="left: 133px; top: 133px; width: 200px; height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #f3ece5">
+<span style="font: 600 12px Inter, sans-serif; letter-spacing: .08em; color: {{ctx.color}}">{{ctx.app}}</span>
+<span style="font: 500 12px Inter, sans-serif; color: #a59d97; margin-bottom: 4px">{{ctx.line}}</span>
+<sc-if value="{{showBig}}" hint-placeholder-val="{{true}}">
+<span style="font: 600 58px/1 Fredoka, sans-serif">{{lens.val}}</span>
+<span style="font: 500 14px Inter, sans-serif; color: #c9c0b7">{{lens.k}} · {{lens.note}}</span>
+</sc-if>
+<sc-if value="{{showDetail}}" hint-placeholder-val="{{false}}">
+<span style="display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font: 500 14px/1.3 Inter, sans-serif; color: #e9e2da">
+<sc-for list="{{procs}}" as="p" hint-placeholder-count="3"><span>{{p}}</span></sc-for>
+</span>
+</sc-if>
+<span style="display: flex; gap: 5px; margin-top: 6px">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="4"><span style="width: 6px; height: 6px; border-radius: 3px; background: {{d.c}}"></span></sc-for>
+</span>
+</button>
+</div>
+
+<sc-if value="{{peekText}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 83px; width: 300px; top: 238px; display: flex; justify-content: center; pointer-events: none">
+<div style="padding: 9px 14px; border-radius: 16px; background: #f3ece5; color: #1a1410; font: 600 14px/1.35 Inter, sans-serif; text-align: center">{{peekText}}</div>
+</div>
+</sc-if>
+<div class="peek" style="position: absolute; left: {{catX}}px; top: {{catY}}px; width: {{catW}}px; height: {{catW}}px; pointer-events: none">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{zero}}" ly="{{catLook}}" hint-size="160px,160px"></dc-import>
+</div>
+<sc-if value="{{catTap}}" hint-placeholder-val="{{false}}">
+<button class="ghost" aria-label="Tap Pumpkin to open what happened" onClick="{{tapCat}}" style="left: 153px; top: 330px; width: 160px; height: 136px"></button>
+</sc-if>
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 0; right: 0; top: 70px; display: flex; justify-content: center; pointer-events: none"><div style="padding: 7px 14px; border-radius: 16px; background: #2a262e; font: 600 13px Inter, sans-serif">{{toast}}</div></div>
+</sc-if>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Drag around the rim to twist through CPU, RAM, Disk and Network. Tap the centre for the top processes. Swipe up or down anywhere else.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 1</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Orbit</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">Your Mac as four activity rings, always readable from across the desk. The outer ring belongs to whatever you're doing right now: a build, a film, a song, a meeting, or just the day going by. Pumpkin only climbs up from the bottom edge when there's something to tell you, and curls up over the rings at night.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">WHAT YOU'RE DOING</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ctxBtns}}" as="b" hint-placeholder-count="6"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evBuild}}">Build finishes</button>
+<button class="pb" onClick="{{evRam}}">RAM goes above 90%</button>
+<button class="pb" onClick="{{evDoor}}">Front door opens</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Twist the rim</b>: change the focused ring</div>
+<div><b style="color: #fff4ea">Tap the centre</b>: top 3 processes for it</div>
+<div><b style="color: #fff4ea">Swipe down</b>: lights and air sheet</div>
+<div><b style="color: #fff4ea">Swipe up</b>: what Pumpkin told you today</div>
+<div><b style="color: #fff4ea">Double tap</b>: play or pause what's playing</div>
+<div><b style="color: #fff4ea">Hold</b>: scene wheel</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">Rings</b>: CPU, RAM, disk, network every 2 s from the companion (psutil)</div>
+<div><b style="color: #fff4ea">Outer ring</b>: front app from the companion (macOS NSWorkspace), plus build hooks, the cinema plugin or Spotify</div>
+<div><b style="color: #fff4ea">Pumpkin</b>: companion thresholds and HomeBot events</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { ctx: 'code', lens: 0, detail: false, cpu: 62, ram: 71, disk: 48, net: 12, peek: '', peekMood: 'idle', toast: '', prog: 0.42, night: false };
+    this.g = null;
+  }
+  componentDidMount() {
+    this.iv = setInterval(() => this.tick(), 1000);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.pt); }
+  base() {
+    return { code: [62, 71, 4], film: [18, 55, 9], music: [8, 48, 1], meet: [44, 63, 6], idle: [5, 41, 0], night: [3, 38, 0] }[this.state.ctx];
+  }
+  tick() {
+    const s = this.state, b = this.base(), j = (v, t) => Math.max(1, Math.min(99, Math.round(v + (t - v) * 0.3 + (Math.random() * 6 - 3))));
+    const u = { cpu: j(s.cpu, b[0]), ram: s.peekMood === 'worried' ? 93 : j(s.ram, b[1]), net: Math.max(0, Math.round(b[2] * 3 + Math.random() * 4)) };
+    u.prog = s.prog >= 1 ? (s.ctx === 'code' ? 0.05 : 1) : Math.min(1, s.prog + (s.ctx === 'code' ? 0.02 : 0.004));
+    if (s.toast && Date.now() > this.tu) u.toast = '';
+    this.setState(u);
+  }
+  pop(text, mood) {
+    clearTimeout(this.pt);
+    this.setState({ peek: text, peekMood: mood });
+    this.pt = setTimeout(() => this.setState({ peek: '', peekMood: 'idle' }), 6000);
+  }
+  say(t) { this.tu = Date.now() + 2200; this.setState({ toast: t }); }
+  loc(e) { const r = e.currentTarget.getBoundingClientRect(); return { x: (e.clientX - r.left) * 466 / r.width, y: (e.clientY - r.top) * 466 / r.height }; }
+  ang(p) { return Math.atan2(p.x - 233, -(p.y - 233)) * 180 / Math.PI; }
+  down(e) { const p = this.loc(e); this.g = { x0: p.x, y0: p.y, x: p.x, y: p.y, rim: Math.hypot(p.x - 233, p.y - 233) > 160, a: this.ang(p), acc: 0 }; }
+  move(e) {
+    const g = this.g; if (!g) return;
+    const p = this.loc(e); g.x = p.x; g.y = p.y;
+    if (!g.rim) return;
+    let a = this.ang(p), d = a - g.a; if (d > 180) d -= 360; if (d < -180) d += 360;
+    g.a = a; g.acc += d;
+    if (Math.abs(g.acc) > 45) { const st = g.acc > 0 ? 1 : 3; g.acc = 0; this.setState({ lens: (this.state.lens + st) % 4, detail: false }); }
+  }
+  up() {
+    const g = this.g; this.g = null; if (!g || g.rim) return;
+    const dy = g.y - g.y0;
+    if (Math.abs(dy) > 50) this.say(dy > 0 ? 'Lights and air sheet slides down' : 'Pumpkin\u2019s notes for today');
+  }
+  renderVals() {
+    const s = this.state, night = s.ctx === 'night';
+    const ctxs = {
+      code: { app: 'XCODE', color: '#b79cff', line: 'Build ' + Math.round(s.prog * 100) + '%', label: 'Coding' },
+      film: { app: 'CINEMA', color: '#f2994a', line: 'Dune · 1:12 left', label: 'Watching a film' },
+      music: { app: 'SPOTIFY', color: '#5fd4e6', line: 'Nightcall · Kavinsky', label: 'Music on' },
+      meet: { app: 'GOOGLE MEET', color: '#ff7aa8', line: 'In a meeting · 18 min', label: 'In a meeting' },
+      idle: { app: 'AWAY', color: '#e8dccb', line: now(), label: 'Away from desk' },
+      night: { app: 'NIGHT', color: '#6c5b8a', line: now(), label: 'Late night' }
+    };
+    function now() { return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+    const ctx = ctxs[s.ctx];
+    const frac = s.ctx === 'code' ? s.prog : s.ctx === 'film' ? 0.56 : s.ctx === 'music' ? 0.38 : s.ctx === 'meet' ? 0.6 : (new Date().getHours() * 60 + new Date().getMinutes()) / 1440;
+    const C = 2 * Math.PI * 222;
+    const lenses = [
+      { k: 'CPU', v: s.cpu, val: s.cpu + '%', note: s.cpu > 50 ? 'busy' : 'calm', color: '#ff9b6a', r: 196 },
+      { k: 'RAM', v: s.ram, val: s.ram + '%', note: (s.ram * 0.16).toFixed(1) + ' of 16 GB', color: '#ffd166', r: 168 },
+      { k: 'Disk', v: s.disk, val: s.disk + '%', note: '260 GB free', color: '#7cc4ff', r: 140 },
+      { k: 'Net', v: Math.min(100, s.net * 2), val: s.net + '', note: 'MB/s down', color: '#8be0a8', r: 112 }
+    ];
+    const procs = {
+      code: [['Xcode 38%', 'node 14%', 'Docker 9%'], ['Chrome 4.1 GB', 'Xcode 3.2 GB', 'Docker 2.4 GB']],
+      film: [['Chrome 12%', 'WindowServer 4%', 'Spotlight 1%'], ['Chrome 3.8 GB', 'Docker 2.4 GB', 'Finder 0.3 GB']],
+      music: [['Spotify 5%', 'WindowServer 2%', 'Mail 1%'], ['Spotify 0.9 GB', 'Docker 2.4 GB', 'Mail 0.4 GB']],
+      meet: [['Chrome 31%', 'WindowServer 9%', 'coreaudiod 3%'], ['Chrome 5.2 GB', 'Docker 2.4 GB', 'Slack 0.8 GB']],
+      idle: [['Docker 3%', 'backupd 1%', 'mds 1%'], ['Docker 2.4 GB', 'Chrome 1.1 GB', 'Finder 0.3 GB']],
+      night: [['Time Machine 6%', 'Docker 2%', 'mds 1%'], ['Docker 2.4 GB', 'Chrome 1.1 GB', 'Finder 0.3 GB']]
+    }[s.ctx][s.lens === 1 ? 1 : 0];
+    const lens = lenses[s.lens];
+    const asleep = night && !s.peek;
+    const peeking = !!s.peek;
+    return {
+      down: (e) => this.down(e), move: (e) => this.move(e), up: (e) => this.up(e),
+      ctx, ctxDash: (C * frac).toFixed(1) + ' ' + C.toFixed(1),
+      ringOp: asleep ? 0.22 : 1,
+      rings: lenses.map((l, i) => { const c = 2 * Math.PI * l.r; return { r: l.r, color: l.color, dash: (c * l.v / 100).toFixed(1) + ' ' + c.toFixed(1), op: i === s.lens ? 1 : 0.38 }; }),
+      lens, procs, showDetail: s.detail, showBig: !s.detail,
+      dots: lenses.map((l, i) => ({ c: i === s.lens ? l.color : '#3a3540' })),
+      toggleDetail: () => this.setState({ detail: !s.detail }),
+      peekText: s.peek, catTap: peeking,
+      catX: asleep ? 113 : 153, catY: asleep ? 113 : (peeking ? 330 : 480), catW: asleep ? 240 : 160,
+      catMood: asleep ? 'sleep' : s.peekMood, catLook: peeking ? -6 : 0, zero: 0,
+      tapCat: () => { clearTimeout(this.pt); this.setState({ peek: '', peekMood: 'idle', detail: true, lens: s.peekMood === 'worried' ? 1 : s.lens }); },
+      hasToast: !!s.toast, toast: s.toast,
+      ctxBtns: Object.keys(ctxs).map((k) => ({ label: ctxs[k].label, on: String(k === s.ctx), pick: () => this.setState({ ctx: k, detail: false, prog: k === 'code' ? 0.42 : s.prog }) })),
+      evBuild: () => { this.setState({ ctx: s.ctx === 'night' ? 'code' : s.ctx, prog: 1 }); this.pop('Build finished · 0 errors', 'happy'); },
+      evRam: () => { this.setState({ ram: 93, lens: 1 }); this.pop('Chrome is eating 9 GB of RAM', 'worried'); },
+      evDoor: () => this.pop('Front door just opened', 'surprised')
+    };
+  }
+}
+</script>
+</body>
+</html>

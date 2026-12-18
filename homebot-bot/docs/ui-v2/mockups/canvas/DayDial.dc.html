@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 4, Day dial</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.pb:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" role="application" aria-label="A 24 hour dial. Noon is at the top. Drag around the ring to look back through your day." onPointerDown="{{down}}" onPointerMove="{{move}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: {{bg}}; touch-action: none; cursor: grab; transition: background .8s">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="203" fill="none" stroke="#2a2620" stroke-width="10"></circle>
+<circle cx="233" cy="233" r="203" fill="none" stroke="#221f3a" stroke-width="10" stroke-dasharray="{{nightDash}}" transform="{{nightRot}}"></circle>
+<path d="{{hist}}" stroke="{{histColor}}" stroke-width="3" stroke-linecap="round" fill="none" opacity=".85"></path>
+<path d="{{future}}" stroke="#2c2830" stroke-width="3" stroke-linecap="round" fill="none"></path>
+<path d="{{ticks}}" stroke="#6d655d" stroke-width="2" fill="none"></path>
+<line x1="233" y1="233" x2="{{handX}}" y2="{{handY}}" stroke="{{accent}}" stroke-width="2" opacity=".35"></line>
+</svg>
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="3">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="233" cy="233" r="218" fill="none" stroke="{{ev.c}}" stroke-width="{{ev.w}}" stroke-linecap="round" stroke-dasharray="{{ev.dash}}" transform="{{ev.rot}}"></circle></svg>
+</sc-for>
+<div style="position: absolute; left: 0; right: 0; top: 8px; text-align: center; font: 600 11px Inter, sans-serif; color: #8f877f">12</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font: 600 11px Inter, sans-serif; color: #8f877f">0</div>
+<div style="position: absolute; top: 225px; left: 10px; font: 600 11px Inter, sans-serif; color: #8f877f">6</div>
+<div style="position: absolute; top: 225px; right: 10px; font: 600 11px Inter, sans-serif; color: #8f877f">18</div>
+<div style="position: absolute; left: 133px; top: 140px; width: 200px; text-align: center; display: flex; flex-direction: column; gap: 4px; align-items: center">
+<div style="font: 700 12px Inter, sans-serif; letter-spacing: .12em; color: {{accent}}">{{mode}}</div>
+<div style="font: 600 64px/1 Fredoka, sans-serif; color: {{timeColor}}">{{timeStr}}</div>
+<div style="font: 500 14px/1.4 Inter, sans-serif; color: #c9c0b7">{{line1}}</div>
+<div style="font: 500 13px/1.4 Inter, sans-serif; color: #8f877f">{{line2}}</div>
+</div>
+<div style="position: absolute; left: {{catX}}px; top: {{catY}}px; width: {{catW}}px; height: {{catW}}px; transition: left .4s, top .4s, width .4s, height .4s">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{zero}}" ly="{{zero}}" hint-size="64px,64px"></dc-import>
+</div>
+<sc-if value="{{peekText}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 83px; width: 300px; top: 300px; display: flex; justify-content: center"><div style="padding: 9px 14px; border-radius: 16px; background: #f3ece5; color: #1a1410; font: 600 14px/1.35 Inter, sans-serif; text-align: center">{{peekText}}</div></div>
+</sc-if>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">Noon at the top, midnight at the bottom. Drag around the ring to scrub through today: what the Mac was doing, and what's coming up.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 4</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Day dial</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">A 24-hour clock where the Mac paints its day. The past is a ring of CPU history bars, your calendar sits on the outer edge, and the whole face changes mood from morning to night. Pumpkin is a tiny walker who moves round the ring with the time. He sleeps through the night stretch, and jumps into the middle when something needs you.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">TIME OF DAY</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{todBtns}}" as="b" hint-placeholder-count="4"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evMeet}}">Meeting in 5 minutes</button>
+<button class="pb" onClick="{{evBusy}}">Mac busy for an hour</button>
+<button class="pb" onClick="{{evDoor}}">Front door opens</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Drag round the ring</b>: scrub the day; let go to snap back to now</div>
+<div><b style="color: #fff4ea">Tap the centre</b>: today's totals (busiest hour, focus time)</div>
+<div><b style="color: #fff4ea">Tap an event arc</b>: its details</div>
+<div><b style="color: #fff4ea">Swipe up</b>: lights and scenes for this time of day</div>
+<div><b style="color: #fff4ea">Hold</b>: scene wheel</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">History bars</b>: the companion keeps 15-minute CPU averages for 24 h and sends them once, then one new bar each 15 min</div>
+<div><b style="color: #fff4ea">Events</b>: your calendar through the companion (Google or iCloud)</div>
+<div><b style="color: #fff4ea">Sunrise, sunset, mood</b>: worked out on the board from the clock and your city</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { tod: 'work', scrub: -1, peek: '', peekMood: 'idle', busy: false };
+  }
+  componentWillUnmount() { clearTimeout(this.pt); }
+  nowH() { return { morning: 8.25, work: 14.5, evening: 19.6, night: 1.2 }[this.state.tod]; }
+  load(i) { const h = i / 4; const work = h >= 9.5 && h <= 18.5 ? 0.55 : h >= 7 && h < 23 ? 0.25 : 0.06; const n = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; let v = work * 0.6 + n * work * 0.8; if (this.state.busy && h > this.nowH() - 1 && h <= this.nowH()) v = 0.95; return Math.min(1, v); }
+  a(h) { return ((h - 12) * 15) * Math.PI / 180; }
+  pt2(h, r) { const a = this.a(h); return [233 + Math.sin(a) * r, 233 - Math.cos(a) * r]; }
+  fmtH(h) { const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60); return hh + ':' + String(mm).padStart(2, '0'); }
+  loc(e) { const r = e.currentTarget.getBoundingClientRect(); return { x: (e.clientX - r.left) * 466 / r.width, y: (e.clientY - r.top) * 466 / r.height }; }
+  hAt(p) { const deg = (Math.atan2(p.x - 233, -(p.y - 233)) * 180 / Math.PI + 360) % 360; return (deg / 15 + 12) % 24; }
+  down(e) { const p = this.loc(e); if (Math.hypot(p.x - 233, p.y - 233) > 120) { this.drag = true; this.setState({ scrub: this.hAt(p) }); } }
+  move(e) { if (this.drag) this.setState({ scrub: this.hAt(this.loc(e)) }); }
+  up() { if (this.drag) { this.drag = false; this.setState({ scrub: -1 }); } }
+  pop(text, mood) { clearTimeout(this.pt); this.setState({ peek: text, peekMood: mood }); this.pt = setTimeout(() => this.setState({ peek: '', peekMood: 'idle' }), 6000); }
+  arcAt(h0, h1, r) { const C = 2 * Math.PI * r, sw = (h1 - h0) * 15; return { dash: (C * sw / 360).toFixed(1) + ' ' + C.toFixed(1), rot: 'rotate(' + ((h0 - 12) * 15 - 90) + ' 233 233)' }; }
+  renderVals() {
+    const s = this.state, now = this.nowH();
+    const themes = {
+      morning: { mode: 'MORNING', accent: '#ffcf8a', bg: '#0e0a05', hist: '#ffcf8a' },
+      work: { mode: 'DEEP WORK', accent: '#7cc4ff', bg: '#000', hist: '#7cc4ff' },
+      evening: { mode: 'WIND DOWN', accent: '#ff9b8a', bg: '#0b0506', hist: '#ff9b8a' },
+      night: { mode: 'NIGHT', accent: '#7a68a8', bg: '#000', hist: '#4c416b' }
+    };
+    const t = themes[s.tod];
+    let hist = '', fut = '', ticks = '';
+    for (let i = 0; i < 96; i++) {
+      const h = i / 4 + 0.125, v = this.load(i), [x1, y1] = this.pt2(h, 150), [x2, y2] = this.pt2(h, 150 + 6 + v * 38);
+      const seg = 'M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' L' + x2.toFixed(1) + ' ' + y2.toFixed(1) + ' ';
+      if (h <= now) hist += seg; else { const [x3, y3] = this.pt2(h, 156); fut += 'M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' L' + x3.toFixed(1) + ' ' + y3.toFixed(1) + ' '; }
+    }
+    for (let h = 0; h < 24; h += 3) { const [a, b] = this.pt2(h, 194), [c, d] = this.pt2(h, 212); ticks += 'M' + a.toFixed(1) + ' ' + b.toFixed(1) + ' L' + c.toFixed(1) + ' ' + d.toFixed(1) + ' '; }
+    const night = this.arcAt(21.5, 30.5, 203);
+    const evs = [[10.5, 11, 'Standup'], [15, 16, 'Design sync'], [20, 22.5, 'Movie night']];
+    const sh = s.scrub >= 0 ? s.scrub : now;
+    const [hx, hy] = this.pt2(sh, 140);
+    const ev = evs.find((e) => sh >= e[0] && sh <= e[1]);
+    const nextEv = evs.find((e) => e[0] > now);
+    const li = Math.floor(sh * 4) % 96;
+    const scrubbing = s.scrub >= 0;
+    const asleep = s.tod === 'night';
+    const peeking = !!s.peek;
+    const [cx, cy] = this.pt2(now, 182);
+    const line1 = scrubbing ? (sh <= now ? 'CPU ' + Math.round(this.load(li) * 100) + '% then' : 'Later today') : s.tod === 'night' ? 'Everything is quiet' : 'CPU ' + Math.round(this.load(Math.floor(now * 4)) * 100) + '% · RAM 64%';
+    const line2 = ev ? ev[2] : scrubbing ? '' : nextEv ? 'Next: ' + nextEv[2] + ' at ' + this.fmtH(nextEv[0]) : 'Nothing else today';
+    return {
+      down: (e) => this.down(e), move: (e) => this.move(e), up: (e) => this.up(e),
+      bg: t.bg, accent: t.accent, mode: scrubbing ? 'SCRUBBING' : t.mode, histColor: t.hist,
+      nightDash: night.dash, nightRot: night.rot, hist, future: fut, ticks,
+      handX: hx.toFixed(1), handY: hy.toFixed(1),
+      events: evs.map((e) => { const a = this.arcAt(e[0], e[1], 218); const on = ev === e || (peeking && e === nextEv); return { dash: a.dash, rot: a.rot, c: on ? '#ff7aa8' : '#7a3c55', w: on ? 10 : 6 }; }),
+      timeStr: this.fmtH(sh), timeColor: asleep && !scrubbing ? '#5a4c6e' : '#fff4ea', line1, line2,
+      catX: peeking ? 163 : Math.round(cx - 32), catY: peeking ? 300 : Math.round(cy - 32), catW: peeking ? 140 : 64,
+      catMood: peeking ? s.peekMood : asleep ? 'sleep' : 'idle', zero: 0,
+      peekText: s.peek,
+      todBtns: ['morning', 'work', 'evening', 'night'].map((k) => ({ label: { morning: 'Morning 8:15', work: 'Work 14:30', evening: 'Evening 19:36', night: 'Night 1:12' }[k], on: String(k === s.tod), pick: () => this.setState({ tod: k, busy: false }) })),
+      evMeet: () => { this.setState({ tod: 'work' }); this.pop('Design sync in 5 minutes', 'surprised'); },
+      evBusy: () => { this.setState({ busy: true }); this.pop('Your Mac has been flat out for an hour', 'worried'); },
+      evDoor: () => this.pop('Front door just opened', 'surprised')
+    };
+  }
+}
+</script>
+</body>
+</html>

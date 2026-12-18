@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Concept 3, Context deck</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0a0d}
+a{color:#ffb38a}a:hover{color:#ffd2b8}
+.scr,.scr *{user-select:none;-webkit-user-select:none}
+.sb{border:0;cursor:pointer;font-family:Inter,sans-serif}
+.pb:focus-visible,.sb:focus-visible{outline:2px solid #ffb38a;outline-offset:2px}
+.pb{height:40px;border-radius:20px;border:1px solid #34303a;background:#17151b;color:#f3ece5;font:500 13px Inter,sans-serif;cursor:pointer;padding:0 12px;text-align:left}
+.pb:hover{background:#221f27}
+.pb[aria-pressed="true"]{background:#f2994a;border-color:#f2994a;color:#1d1006}
+.card{animation:card .3s ease-out}
+@keyframes card{from{opacity:0;transform:translateX(24px)}}
+.peek{transition:top .45s cubic-bezier(.3,1.4,.5,1)}
+@media (prefers-reduced-motion: reduce){.card{animation:none}.peek{transition:none}}
+</style>
+</helmet>
+<div style="width: 1280px; height: 760px; box-sizing: border-box; padding: 44px 56px; display: flex; gap: 56px; background: #0b0a0d; color: #f3ece5; font-family: Inter, sans-serif">
+
+<div style="width: 540px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 30px">
+<div style="position: relative; width: 506px; height: 506px; border-radius: 50%; background: #1c1b1f; border: 2px solid #2e2c33; box-sizing: border-box">
+<div class="scr" role="application" aria-label="Round screen showing one card for what you are doing. Swipe left or right for the other cards." onPointerDown="{{down}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" style="position: absolute; left: 18px; top: 18px; width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: {{bg}}; touch-action: none; cursor: grab; transition: background .6s">
+<svg width="466" height="466" viewBox="0 0 466 466" aria-hidden="true" style="position: absolute; inset: 0">
+<circle cx="233" cy="233" r="214" fill="none" stroke="#1f1c22" stroke-width="14"></circle>
+<circle cx="233" cy="233" r="214" fill="none" stroke="{{accent}}" stroke-width="14" stroke-linecap="round" stroke-dasharray="{{ringDash}}" transform="rotate(-90 233 233)" style="transition: stroke-dasharray .6s"></circle>
+</svg>
+<div style="position: absolute; top: 40px; left: 0; right: 0; text-align: center; font: 700 12px Inter, sans-serif; letter-spacing: .12em; color: {{accent}}">{{kicker}}</div>
+
+<sc-if value="{{isCode}}" hint-placeholder-val="{{true}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<div style="font: 600 64px/1 Fredoka, sans-serif">0:42</div>
+<div style="font: 500 15px Inter, sans-serif; color: #c9c0b7">Building HomeBot · 72%</div>
+<div style="display: flex; gap: 8px; margin-top: 6px">
+<span style="padding: 6px 12px; border-radius: 14px; background: #1d2a1f; color: #8fe0a6; font: 600 13px Inter, sans-serif">142 tests passed</span>
+<span style="padding: 6px 12px; border-radius: 14px; background: #241f2c; color: #cbb8ff; font: 600 13px Inter, sans-serif">3 changes</span>
+</div>
+<div style="display: flex; gap: 14px; margin-top: 10px; font: 600 12px Inter, sans-serif; color: #a59d97">
+<span>CPU <b style="color: #ff9b6a">{{cpu}}%</b></span><span>RAM <b style="color: #ffd166">{{ram}}%</b></span><span>Focused <b style="color: #fff4ea">{{focus}} min</b></span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isFilm}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<div style="font: 600 26px/1.1 Fredoka, sans-serif">Dune: Part Two</div>
+<div style="font: 500 14px Inter, sans-serif; color: #b9afa6">1:12:05 left · ends 11:42</div>
+<div style="display: flex; align-items: center; gap: 16px; margin-top: 10px">
+<button class="sb" aria-label="Back 10 seconds" style="width: 52px; height: 52px; border-radius: 50%; background: #221d1a; color: #f3ece5; font-weight: 600">−10</button>
+<button class="sb" aria-label="Pause" style="width: 76px; height: 76px; border-radius: 50%; background: #f2994a; color: #1d1006"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"></path></svg></button>
+<button class="sb" aria-label="Forward 30 seconds" style="width: 52px; height: 52px; border-radius: 50%; background: #221d1a; color: #f3ece5; font-weight: 600">+30</button>
+</div>
+<div style="font: 500 13px Inter, sans-serif; color: #a59d97; margin-top: 6px">Room lights at 12%</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isMusic}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<div style="position: relative; width: 120px; height: 120px; border-radius: 50%; background: #1a3a40; border: 10px solid #0f2226; box-sizing: border-box; display: flex; align-items: center; justify-content: center; transform: rotate({{spin}}deg)"><div style="width: 22px; height: 22px; border-radius: 50%; background: #5fd4e6"></div><div style="position: absolute; width: 4px; height: 26px; background: #5fd4e6; top: 8px; border-radius: 2px"></div></div>
+<div style="font: 600 26px/1.1 Fredoka, sans-serif; margin-top: 6px">Nightcall</div>
+<div style="font: 500 14px Inter, sans-serif; color: #a9b7ba">Kavinsky · Desk Echo</div>
+<div style="font: 500 13px Inter, sans-serif; color: #8fa3a7">Twist the rim for volume · 42%</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isMeet}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
+<div style="font: 600 72px/1 Fredoka, sans-serif">{{meetTime}}</div>
+<div style="font: 500 15px Inter, sans-serif; color: #c9c0b7">Design sync · ends 8:30</div>
+<div style="display: flex; gap: 8px; margin-top: 4px">
+<span style="padding: 7px 12px; border-radius: 14px; background: #3a1622; color: #ff9ab8; font: 600 13px Inter, sans-serif">Mic on</span>
+<span style="padding: 7px 12px; border-radius: 14px; background: #1f1c22; color: #d6cdc4; font: 600 13px Inter, sans-serif">Camera off</span>
+</div>
+<div style="font: 500 13px Inter, sans-serif; color: #a59d97">Door light says busy · notifications held</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isMorning}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<div style="font: 600 15px Inter, sans-serif; color: #ffcf8a">Good morning</div>
+<div style="font: 600 64px/1 Fredoka, sans-serif">19°</div>
+<div style="font: 500 14px Inter, sans-serif; color: #c9c0b7">Sunny, 27° later · air good</div>
+<div style="margin-top: 8px; padding: 10px 16px; border-radius: 18px; background: #241d14; text-align: center">
+<div style="font: 600 15px Inter, sans-serif; color: #fff4ea">10:30 Standup</div>
+<div style="font: 500 13px Inter, sans-serif; color: #b9afa6">first thing today · 2 h 05 m</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isAway}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<div style="font: 600 84px/1 Fredoka, sans-serif; color: {{clockColor}}">{{clock}}</div>
+<div style="font: 500 14px Inter, sans-serif; color: #8f877f">{{awayLine}}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isMac}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 30px">
+<sc-for list="{{stats}}" as="t" hint-placeholder-count="4"><div style="text-align: center"><div style="font: 600 40px/1 Fredoka, sans-serif; color: {{t.c}}">{{t.v}}</div><div style="font: 600 12px Inter, sans-serif; color: #a59d97; margin-top: 4px">{{t.k}}</div></div></sc-for>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{false}}">
+<div class="card" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
+<div style="font: 600 15px Inter, sans-serif; color: #ffcf8a">Room</div>
+<div style="font: 600 56px/1 Fredoka, sans-serif">64%</div>
+<div style="display: flex; gap: 8px">
+<span style="padding: 7px 12px; border-radius: 14px; background: #2a2114; color: #ffcf8a; font: 600 13px Inter, sans-serif">Desk on</span>
+<span style="padding: 7px 12px; border-radius: 14px; background: #1f1c22; color: #d6cdc4; font: 600 13px Inter, sans-serif">Strip off</span>
+<span style="padding: 7px 12px; border-radius: 14px; background: #17241f; color: #9fe3c0; font: 600 13px Inter, sans-serif">Air 12</span>
+</div>
+</div>
+</sc-if>
+
+<div style="position: absolute; bottom: 46px; left: 0; right: 0; display: flex; justify-content: center; gap: 7px">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="3"><button class="sb" aria-label="Show the {{d.name}} card" onClick="{{d.pick}}" style="width: {{d.w}}px; height: 8px; border-radius: 4px; padding: 0; background: {{d.c}}"></button></sc-for>
+</div>
+<sc-if value="{{peekText}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 83px; width: 300px; top: 222px; display: flex; justify-content: center"><div style="padding: 9px 14px; border-radius: 16px; background: #f3ece5; color: #1a1410; font: 600 14px/1.35 Inter, sans-serif; text-align: center">{{peekText}}</div></div>
+</sc-if>
+<div class="peek" style="position: absolute; left: 153px; top: {{catY}}px; width: 160px; height: 160px; pointer-events: none">
+<dc-import name="Cat" mood="{{catMood}}" lx="{{zero}}" ly="{{catLook}}" hint-size="160px,160px"></dc-import>
+</div>
+</div>
+</div>
+<p style="margin: 0; max-width: 470px; text-align: center; font-size: 14px; line-height: 1.5; color: #a59d97">The first card always follows what you're doing. Swipe left or right, or tap the dots, for the Mac and room cards behind it.</p>
+</div>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+<div>
+<div style="font: 600 12px Inter, sans-serif; letter-spacing: .12em; color: #ffb38a; margin-bottom: 6px">CONCEPT 3</div>
+<h1 style="margin: 0 0 8px; font: 600 40px/1.1 Fredoka, sans-serif; color: #fff4ea">Context deck</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #b9afa6">The board becomes a second screen for whatever app is in front on your Mac: a build timer while you code, film controls while you watch, a meeting clock on a call. Mornings start with a day brief, and nights fade to a dim clock. Pumpkin only shows up at the moments in between, like nudging you to stretch after 50 focused minutes.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">WHAT YOU'RE DOING</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ctxBtns}}" as="b" hint-placeholder-count="7"><button class="pb" aria-pressed="{{b.on}}" onClick="{{b.pick}}">{{b.label}}</button></sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">SOMETHING HAPPENS</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<button class="pb" onClick="{{evStretch}}">50 minutes of focus</button>
+<button class="pb" onClick="{{evFilmEnd}}">The film ends</button>
+<button class="pb" onClick="{{evDoor}}">Front door opens</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; font-size: 13px; line-height: 1.45; color: #d6cdc4">
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">GESTURES</div>
+<div><b style="color: #fff4ea">Swipe left or right</b>: Mac card, room card, back</div>
+<div><b style="color: #fff4ea">Tap</b>: the card's main action (pause, mute, run)</div>
+<div><b style="color: #fff4ea">Twist the rim</b>: the card's dial (volume, seek, brightness)</div>
+<div><b style="color: #fff4ea">Swipe down</b>: lock the current card so it stops following apps</div>
+<div><b style="color: #fff4ea">Hold</b>: scene wheel</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 7px">
+<div style="font: 600 11px Inter, sans-serif; letter-spacing: .1em; color: #ffb38a">DATA AND WHERE IT COMES FROM</div>
+<div><b style="color: #fff4ea">Which card</b>: front app and idle time from the companion (NSWorkspace, HIDIdleTime), plus the clock</div>
+<div><b style="color: #fff4ea">Build and tests</b>: a one-line hook in your build script that tells the companion</div>
+<div><b style="color: #fff4ea">Meeting</b>: calendar event plus mic-in-use from the companion</div>
+<div><b style="color: #fff4ea">Film, music, room</b>: cinema plugin, Spotify, HomeBot</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
+class Component extends DCLogic {
+  constructor(...a) {
+    super(...a);
+    this.state = { ctx: 'code', idx: 0, cpu: 62, ram: 71, focus: 34, spin: 0, meet: 1104, peek: '', peekMood: 'idle' };
+  }
+  componentDidMount() {
+    this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.iv = setInterval(() => {
+      const s = this.state, calm = this.mq.matches;
+      this.setState({ spin: calm ? 0 : (s.spin + 6) % 360, meet: s.meet + 0.1, cpu: Math.max(5, Math.min(95, s.cpu + Math.round(Math.random() * 6 - 3))) });
+    }, 100);
+  }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.pt); }
+  pop(text, mood) { clearTimeout(this.pt); this.setState({ peek: text, peekMood: mood }); this.pt = setTimeout(() => this.setState({ peek: '', peekMood: 'idle' }), 6000); }
+  loc(e) { const r = e.currentTarget.getBoundingClientRect(); return { x: (e.clientX - r.left) * 466 / r.width, y: (e.clientY - r.top) * 466 / r.height }; }
+  down(e) { this.g = this.loc(e); }
+  up(e) {
+    if (!this.g) return; const p = this.loc(e), dx = p.x - this.g.x; this.g = null;
+    if (Math.abs(dx) > 50) this.setState({ idx: (this.state.idx + (dx < 0 ? 1 : 2)) % 3 });
+  }
+  renderVals() {
+    const s = this.state;
+    const C = 2 * Math.PI * 214;
+    const ctxs = {
+      code: { label: 'Coding', kicker: 'XCODE', accent: '#b79cff', bg: '#000', frac: 0.72 },
+      film: { label: 'Film', kicker: 'CINEMA', accent: '#f2994a', bg: '#000', frac: 0.56 },
+      music: { label: 'Music', kicker: 'SPOTIFY', accent: '#5fd4e6', bg: '#000', frac: 0.38 },
+      meet: { label: 'Meeting', kicker: 'GOOGLE MEET', accent: '#ff7aa8', bg: '#000', frac: s.meet / 1800 },
+      morning: { label: 'Morning', kicker: 'THURSDAY', accent: '#ffcf8a', bg: '#0d0904', frac: 0.3 },
+      away: { label: 'Away', kicker: 'AWAY · MAC IDLE 12 MIN', accent: '#6e6660', bg: '#000', frac: 0 },
+      night: { label: 'Night', kicker: '', accent: '#3a2e4f', bg: '#000', frac: 0 }
+    };
+    const base = ctxs[s.ctx];
+    const deck = [s.ctx, 'mac', 'home'];
+    const cur = deck[s.idx];
+    const names = { mac: 'Mac', home: 'Room' };
+    const accent = cur === 'mac' ? '#ffd166' : cur === 'home' ? '#ffb547' : base.accent;
+    const frac = cur === 'mac' ? s.ram / 100 : cur === 'home' ? 0.64 : base.frac;
+    const mm = Math.floor(s.meet / 60), ss = Math.floor(s.meet % 60);
+    const night = s.ctx === 'night';
+    return {
+      down: (e) => this.down(e), up: (e) => this.up(e),
+      bg: base.bg, accent, ringDash: (C * frac).toFixed(1) + ' ' + C.toFixed(1),
+      kicker: cur === 'mac' ? 'MAC MINI' : cur === 'home' ? 'ROOM' : base.kicker,
+      isCode: cur === 'code', isFilm: cur === 'film', isMusic: cur === 'music', isMeet: cur === 'meet', isMorning: cur === 'morning',
+      isAway: cur === 'away' || cur === 'night', isMac: cur === 'mac', isHome: cur === 'home',
+      cpu: s.cpu, ram: s.ram, focus: s.focus, spin: s.spin, meetTime: mm + ':' + String(ss).padStart(2, '0'),
+      clock: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      clockColor: night ? '#5a4c6e' : '#fff4ea', awayLine: night ? 'Night. Everything is quiet.' : 'Mac idle · all good · 23°',
+      stats: [{ k: 'CPU', v: s.cpu + '%', c: '#ff9b6a' }, { k: 'RAM', v: s.ram + '%', c: '#ffd166' }, { k: 'DISK', v: '48%', c: '#7cc4ff' }, { k: 'NET', v: '6 MB/s', c: '#8be0a8' }],
+      dots: deck.map((d, i) => ({ name: names[d] || ctxs[d].label, w: i === s.idx ? 22 : 8, c: i === s.idx ? accent : '#3a3540', pick: () => this.setState({ idx: i }) })),
+      peekText: s.peek, catY: s.peek ? 330 : 480, catMood: s.peekMood, catLook: -6, zero: 0,
+      ctxBtns: Object.keys(ctxs).map((k) => ({ label: ctxs[k].label, on: String(k === s.ctx), pick: () => this.setState({ ctx: k, idx: 0 }) })),
+      evStretch: () => { this.setState({ ctx: 'code', idx: 0, focus: 50 }); this.pop('50 minutes! Stand up and stretch with me', 'happy'); },
+      evFilmEnd: () => { this.setState({ ctx: 'film', idx: 0 }); this.pop('That was a good one. Lights back to 60%?', 'happy'); },
+      evDoor: () => this.pop('Front door just opened', 'surprised')
+    };
+  }
+}
+</script>
+</body>
+</html>

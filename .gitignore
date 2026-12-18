@@ -1,0 +1,19 @@
+# Local worktrees & IDE/tool caches
+.claude/
+tools/
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local secrets & runtime configs
+.env
+*.env.local
+homebot-bot/secrets.h
+
+# Build artifacts & vendored Arduino libs
+homebot-bot/build/
+homebot-bot/libraries/
+homebot-bot/src/cat_pack.h

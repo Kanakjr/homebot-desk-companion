@@ -1,0 +1,7 @@
+# Local secrets (Wi-Fi password, HomeBot API key)
+secrets.h
+# Vendored Arduino libraries (restore with `make deps`) and build output
+libraries/
+build/
+# Generated cat sprite pack (make cat)
+src/cat_pack.h

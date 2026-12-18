@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gesture map</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#6CF0B0}a:hover{color:#9FF7CB}
+.gt{width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; border: 1px solid #25272D; border-radius: 16px; font-size: 15px; line-height: 1.45}
+.gt th, .gt td{padding: 14px 20px; border-bottom: 1px solid #25272D; vertical-align: top}
+.gt thead th{background: #16171B; color: #A3A5AD; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; text-align: left}
+.gt tbody tr:last-child th, .gt tbody tr:last-child td{border-bottom: none}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1140px; box-sizing: border-box; padding: 56px; background: #0F1013; color: #ECECEE; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 12px; max-width: 980px">
+<div style="font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #7CB8FF">Interaction</div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', Inter, sans-serif; font-size: 44px; line-height: 1.1; font-weight: 600">One gesture language for every scene</h1>
+<p style="margin: 0; font-size: 18px; line-height: 1.5; color: #A3A5AD">Each gesture means the same kind of thing in every scene, so you never have to learn a new screen. Tap does the obvious thing, the bezel is always the scene's dial, and picking up or turning over the board changes its mood.</p>
+</div><table class="gt"><thead><tr><th scope="col" style="width: 20%">Gesture</th><th scope="col" style="width: 56%">What it does</th><th scope="col" style="width: 24%">Where</th></tr></thead><tbody><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Tap</th><td>Main action of the scene: pause, mute, join, open</td><td style="color: #A3A5AD">Every scene</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Double-tap</th><td>Pet Pumpkin (happy), or dismiss a pop-in</td><td style="color: #A3A5AD">Pop-ins, Pumpkin</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Long-press</th><td>Pin the current scene, or start focus</td><td style="color: #A3A5AD">Every scene</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Swipe left / right</th><td>Next or previous scene in the carousel; tracks in Music</td><td style="color: #A3A5AD">Every scene</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Swipe down</th><td>Shoo a pop-in; snooze 5 min</td><td style="color: #A3A5AD">Pop-ins, Countdown</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Swipe up</th><td>Quick details for the scene (camera, top apps, last error)</td><td style="color: #A3A5AD">Every scene</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Bezel drag</th><td>The scene's dial: seek, volume, metric, timer length, session</td><td style="color: #A3A5AD">Every scene</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Pick up</th><td>Wake, Pumpkin greets you, morning brief before 10:00</td><td style="color: #A3A5AD">Board (IMU)</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Face down</th><td>Do not disturb until turned back over; only alerts get through</td><td style="color: #A3A5AD">Board (IMU)</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Shake</th><td>Pumpkin gets dizzy, then shows a random fun fact</td><td style="color: #A3A5AD">Board (IMU)</td></tr><tr><th scope="row" style="text-align: left; font-weight: 600; color: #ECECEE">Tilt</th><td>Pumpkin's eyes follow the tilt</td><td style="color: #A3A5AD">Pumpkin</td></tr></tbody></table><div style="display: flex; gap: 20px"><div style="flex: 1 1 0; min-width: 0; background: #16171B; border: 1px solid #25272D; border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #6CF0B0">New hardware use</div><div style="font-size: 15px; line-height: 1.5; color: #ECECEE">Pick-up, face-down and shake come from the IMU on the board. Pick-up is already used to wake the screen.</div></div><div style="flex: 1 1 0; min-width: 0; background: #16171B; border: 1px solid #25272D; border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #FF6B6B">Safety</div><div style="font-size: 15px; line-height: 1.5; color: #ECECEE">Nothing destructive on a single tap: cancel a build or pause the printer asks for a second tap.</div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1140}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

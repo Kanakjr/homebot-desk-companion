@@ -1,0 +1,59 @@
+#pragma once
+
+#ifndef WIFI_CREDENTIAL_TYPE_DEFINED
+#define WIFI_CREDENTIAL_TYPE_DEFINED
+struct WifiCredential {
+  const char *ssid;
+  const char *pass;
+};
+#endif
+
+#if __has_include("../secrets.h")
+#include "../secrets.h"
+#define HB_HAS_SECRETS 1
+#else
+#warning "secrets.h not found: building with placeholder values from secrets.example.h (run `make secrets`)"
+#include "../secrets.example.h"
+#define HB_HAS_SECRETS 0
+#endif
+
+// Fallback if secrets.h only defined legacy WIFI_SSID / WIFI_PASS without WIFI_NETWORKS_COUNT
+#ifndef WIFI_NETWORKS_COUNT
+#ifdef WIFI_SSID
+#ifndef WIFI_PASS
+#define WIFI_PASS ""
+#endif
+static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {
+  { WIFI_SSID, WIFI_PASS }
+};
+#define WIFI_NETWORKS_COUNT (sizeof(WIFI_NETWORKS) / sizeof(WIFI_NETWORKS[0]))
+#else
+static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
+#define WIFI_NETWORKS_COUNT 0
+#endif
+#endif
+
+// Session id for /api/chat so the bot's conversation stays separate from the dashboard's.
+#define HB_CHAT_SESSION "homebot-bot"
+
+// POSIX timezone for the clock (India Standard Time).
+#define HB_TZ "IST-5:30"
+
+#define HB_POLL_INTERVAL_MS   8000    // entity refresh while the screen is awake
+#define HB_HTTP_TIMEOUT_MS    8000    // device control and polling
+#define HB_CHAT_TIMEOUT_MS    60000   // local LLM can take a while (HTTPClient max is 65 s)
+#define HB_SCREEN_DIM_MS      30000   // dim after inactivity
+#define HB_SCREEN_OFF_MS      90000   // black (AMOLED: near-zero power) after inactivity
+#define HB_FACE_DIM_MS        60000   // the Face page stays up longer (it's always moving, so no burn-in)
+#define HB_FACE_OFF_MS        300000
+// Always on: never dim or switch the screen off (also ignores face-down). Set to 0 for the
+// battery-style dim/off timers above. While always on, an idle control page goes back to the
+// Face after HB_FACE_RETURN_MS, so static UI isn't left burning into the AMOLED.
+#ifndef HB_ALWAYS_ON
+#define HB_ALWAYS_ON          1
+#endif
+#define HB_FACE_RETURN_MS     60000
+
+#define HB_MAX_ENTITIES 24
+#define HB_MAX_ACTIONS  16
+#define HB_MAX_MEDIA    6

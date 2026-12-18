@@ -1,0 +1,136 @@
+# AGENTS.md: homebot-bot (round AMOLED board firmware)
+
+Read this first if you are a coding agent picking up this project. Then read
+`docs/ui-v2/PLAN.md` (what to build next) and `docs/ui-v2/DESIGN.md` (what it should look like).
+
+## What this is
+
+Firmware for a 466x466 round touch screen on Kanak's desk. It talks to two services on the
+Mac mini (HomeServer):
+
+- **HomeBot core API** (`:8321`, `X-API-Key`) for lights, plugs, purifier, sensors, scenes and skills.
+- **HomeBot Companion** (`:8345`, newline JSON over TCP, its own token) for Mac stats, now-playing
+  from the cinema app, and (in v2) the context engine and Claude Code agent status.
+
+The UI on the board today is **v1, "Pumpkin is the home screen"** (branch `pumpkin-home-ui`).
+**v2, "Context deck + Orbit + Crew"** was chosen on 2026-12-18 and is planned, not built:
+see `docs/ui-v2/`.
+
+## Hardware facts
+
+| | |
+|---|---|
+| Board | Waveshare ESP32-S3-Touch-AMOLED-1.43 (ESP32-S3, 8 MB OPI PSRAM, 16 MB flash) |
+| Display | 466x466 round AMOLED, CO5300 panel driven through the SH8601 QSPI driver (`src/board/esp_lcd_sh8601.*`), 40 MHz |
+| Touch | FT3168 on I2C 0x38 (SDA 47, SCL 48, 400 kHz), sampled at 100 Hz by its own task |
+| IMU | QMI8658 on the same I2C bus (tilt for Pumpkin's eyes, face-down, pick-up) |
+| Audio | none: no microphone, no speaker |
+| Orientation | `HB_ROTATION 90` in `src/board/lcd_config.h` = turned 180 degrees from Waveshare's demo (USB-C at the top). Rotation is done in software in `flush_cb`, touch is mirrored to match |
+| USB | Plugged into the Mac mini; serial port `/dev/cu.usbmodem*` |
+| Power | Always on (`HB_ALWAYS_ON 1`), dims at night |
+
+## Repo map
+
+```
+homebot-bot/
+  AGENTS.md, CLAUDE.md       this file (CLAUDE.md just points here)
+  README.md                  user-facing description of the current UI, setup, perf notes
+  Makefile                   build / flash / monitor / deps / secrets / cat
+  homebot-bot.ino            setup(): touch, display, UI, network task, perf log, bench
+  lv_conf.h                  LVGL 8.4 config (copied into libraries/ at build time)
+  secrets.example.h          template; secrets.h is git-ignored (Wi-Fi, API key, companion token)
+  src/
+    board/                   display, touch (FT3168 + filters), IMU, LVGL task and lock
+    homebot_api.*            Wi-Fi + HTTP job queue on its own FreeRTOS task (homebot_net)
+    companion.*              TCP link to the companion, JSON parser, reconnect + Bonjour
+    companion_types.h        plain structs shared with the simulator (NowPlaying, MacStats)
+    ui.*                     v1 screens, gestures, scene wheel, night dim, IMU handling
+    face.*                   Pumpkin's moods, reactions, gaze, speech bubble
+    cat.*, cat_pack.h        cat sprite renderer; cat_pack.h is generated (git-ignored)
+    movie.*                  movie mode (seek ring, controls) driven by the companion
+    fast_ring.*              fast anti-aliased ring/arc renderer (use it for every big ring)
+    fonts/                   generated Inter + Material Icons bitmap fonts
+    config.h                 timings, poll intervals, limits
+  tools/
+    cat/make_cat.py          renders the Pumpkin sprite packs from SVG (`make cat`)
+    fonts/make_fonts.py      regenerates src/fonts/ from Inter and Material Icons TTFs
+    sim/                     desktop simulator: real LVGL + scripted touches -> PNGs
+  scripts/fill_secrets.py    used by `make secrets`
+  docs/
+    ui-v1/screens/           simulator renders of the v1 UI (what is on the board now)
+    ui-v2/                   DESIGN, PLAN, PROTOCOL, DECISIONS, mockups/
+```
+
+The companion's source is `../homebot-companion/` (same repo); it is installed to and runs from
+`~/HomeServer/Apps/homebot-companion` under launchd. See `../homebot-companion/AGENTS.md`.
+
+## Commands
+
+Run from `homebot-bot/`:
+
+```bash
+make deps                      # LVGL 8.4 + ArduinoJson into ./libraries (git-ignored), once
+make secrets                   # create/fill secrets.h (never overwrites, never prints keys)
+make build                     # compile only (arduino-cli, esp32 core 3.3.0, -O2)
+make flash                     # compile + upload  (needs Kanak's OK, see Safety)
+make monitor                   # serial log at 115200
+make flash BENCH=1             # self-driving benchmark build: switches screens BY ITSELF. Reflash a normal build after
+make flash TOUCHLOG=1          # logs every raw touch report and I2C error
+make -C tools/sim OUT=/tmp/homebot-sim   # simulator: PNG per screen + sheet.png
+make cat                       # regenerate src/cat_pack.h (uv + resvg)
+```
+
+Reading serial without `make monitor` (opening the port resets the board):
+`uv run -q --with pyserial python <script>` with pyserial at 115200.
+
+Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot-companion restart`.
+
+## Conventions
+
+- **LVGL lock.** LVGL runs on its own task. Any LVGL call from another task must hold
+  `board_lvgl_lock()` / `board_lvgl_unlock()`. Network results reach the UI through `ui_on_*`
+  callbacks that are already called with the lock held (`UI_CALL` in companion.cpp).
+- **Network off the UI task.** Every HTTP call goes through the `homebot_net` job queue
+  (`homebot_api.*`); the companion link has its own task. Never block the LVGL task on I/O.
+- **Memory.** LVGL objects and styles go to PSRAM (`LV_MEM_CUSTOM_ALLOC` prefers SPIRAM).
+  Internal heap is tight with Wi-Fi up (~120 KB free, lowest ~106 KB): draw buffers and DMA
+  buffers live there, so don't add big internal allocations. Large tables and sprite packs go
+  in flash (`const`) or PSRAM. Flash use is ~68% of the 3 MB app partition.
+- **Rings.** Use `fast_ring_draw` / `fast_ring_disc` (custom DRAW_MAIN on a plain object), not
+  `lv_arc`: LVGL 8's masked arc fill costs 10-30 ms per big ring.
+- **Text.** `lv_label_set_text_fmt` has no float support (LV_SPRINTF without float): format
+  with `snprintf` first. Fonts: `hb_inter_16/20/24/32`, `hb_clock_96` (digits), `hb_icons_*`.
+- **Look.** True black background, one accent colour per context, Inter text, little text.
+- **Touch.** Keep the v1 filters in `src/board/lcd_bsp.c`: a press needs 4 consecutive reads
+  (40 ms), a release 2 reads; I2C errors keep the previous state; 5 errors in a row release and
+  cancel the touch (`board_touch_take_cancel()`), which the gesture hook must honour. Gestures
+  are decided in `touch_hook` (ui.cpp), which wraps the LVGL read callback and calls
+  `lv_indev_wait_release()` to stop buttons firing on swipes.
+- **Perf budget.** A full-screen frame can't go below ~32 ms (40 MHz QSPI transfer of 434 KB +
+  3 ms rotate), so full redraws land at 40-65 ms. Animate small regions only (partial refresh):
+  an idle face should cost well under 10 ms/frame. Check the `[perf]` serial line
+  (frames, avg/max ms, touch gaps, i2c errors, ghosts dropped, internal heap) after changes.
+- **Partial-refresh correctness.** Anything that moves must invalidate its old and new area.
+  The simulator compares partial redraws against a full redraw; keep that check at 0 mismatches.
+- **Commits.** Small commits with a clear message. Generated files (`src/cat_pack.h`), `secrets.h`,
+  `libraries/`, `build/` are never committed. This repo is Kanak's local HomeServer git: **no remote,
+  never push**. Run `gitleaks git --pre-commit --staged --redact` before every commit.
+
+## Safety rules
+
+1. **Never flash the board, push, or merge to `main` without Kanak's OK** for that step.
+2. **Simulator renders before flashing**: render every screen you changed, look at the PNGs,
+   keep the partial-refresh check at 0 mismatches.
+3. **Never let the board approve a Claude Code tool call** or answer a permission prompt. The
+   agent card is read-only; its only action is bringing the session's window forward on the Mac.
+4. Don't install the cinema plugin, change `~/.claude/settings.json` (hooks), or change the
+   companion's `.env` without Kanak's OK. Back up any live file before replacing it
+   (e.g. `companion.py.pre-<what>-<date>`), and say how to revert.
+5. Benchmark (`BENCH=1`) builds drive the UI on their own and look like phantom touches. Tell
+   Kanak before flashing one, and reflash the normal build afterwards.
+
+## Where things stand
+
+- Board: running `pumpkin-home-ui` @ `6370a32` (v1 UI + touch debounce), flashed 2026-12-17.
+- Companion: deployed with Mac `sys` stats (backup `companion.py.pre-sys-2026-12-17` next to it).
+- Plan for v2: `docs/ui-v2/PLAN.md`. Decisions and open questions: `docs/ui-v2/DECISIONS.md`.
