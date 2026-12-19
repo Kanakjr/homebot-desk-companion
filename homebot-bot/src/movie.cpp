@@ -8,6 +8,7 @@
 #include "cat.h"
 #include "face.h"
 #include "fast_ring.h"
+#include "pixel_ui.h"
 #include "fonts/hb_fonts.h"
 
 #ifdef ARDUINO
@@ -299,6 +300,44 @@ static lv_obj_t *round_btn(lv_obj_t *parent, int size, const char *icon, const l
 
 static lv_obj_t *s_scr;
 
+// Pixel-Block LED draw callback for the Movie/Cinema seek & volume ring (keeps lv_arc touch/drag).
+static void pixel_ring_draw_cb(lv_event_t *e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  if (code != LV_EVENT_DRAW_MAIN) return;
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  const lv_point_t c = {(lv_coord_t)((o->coords.x1 + o->coords.x2) / 2),
+                        (lv_coord_t)((o->coords.y1 + o->coords.y2) / 2)};
+  const int16_t r = (int16_t)((o->coords.x2 - o->coords.x1) / 2 - 6);
+  const int range = s_mode == RING_VOLUME ? 100 : 1000;
+  const int val = LV_CLAMP(0, lv_arc_get_value(o), range);
+  const int16_t sweep = (int16_t)((360 * val) / range);
+  const lv_color_t col = s_mode == RING_VOLUME ? C_CYAN : C_PUMPKIN;
+  pixel_arc_draw(ctx, c, r, 10, 270, 630, C_TRACK, LV_OPA_COVER);
+  if (sweep > 0) pixel_arc_draw(ctx, c, r, 10, 270, (int16_t)(270 + sweep), col, LV_OPA_COVER);
+  const float rad = (float)(270 + sweep) * 0.01745329f;
+  const int16_t kx = (int16_t)lroundf(c.x + r * cosf(rad));
+  const int16_t ky = (int16_t)lroundf(c.y + r * sinf(rad));
+  lv_draw_rect_dsc_t rd;
+  lv_draw_rect_dsc_init(&rd);
+  rd.bg_opa = LV_OPA_COVER;
+  rd.radius = 0;
+  rd.bg_color = C_TEXT;
+  lv_area_t outer = {(lv_coord_t)(kx - 10), (lv_coord_t)(ky - 10), (lv_coord_t)(kx + 10), (lv_coord_t)(ky + 10)};
+  lv_draw_rect(ctx, &rd, &outer);
+  rd.bg_color = col;
+  lv_area_t inner = {(lv_coord_t)(kx - 5), (lv_coord_t)(ky - 5), (lv_coord_t)(kx + 5), (lv_coord_t)(ky + 5)};
+  lv_draw_rect(ctx, &rd, &inner);
+}
+
+static void pixel_ring_clear_cb(lv_event_t *e) {
+  lv_obj_draw_part_dsc_t *d = lv_event_get_draw_part_dsc(e);
+  if (d->part == LV_PART_MAIN || d->part == LV_PART_INDICATOR || d->part == LV_PART_KNOB) {
+    d->rect_dsc = nullptr;
+    if (d->arc_dsc) d->arc_dsc->opa = 0;
+  }
+}
+
 // Built on first use: the widgets cost ~10 KB of internal RAM, which is tight with Wi-Fi up.
 static void build_ui() {
   root = blank(s_scr);
@@ -318,10 +357,11 @@ static void build_ui() {
   lv_obj_set_style_arc_width(ring, 12, LV_PART_INDICATOR);
   lv_obj_set_style_arc_color(ring, C_TRACK, LV_PART_MAIN);
   lv_obj_set_style_arc_color(ring, C_PUMPKIN, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_opa(ring, LV_OPA_COVER, LV_PART_KNOB);
-  lv_obj_set_style_bg_color(ring, C_TEXT, LV_PART_KNOB);
-  lv_obj_set_style_pad_all(ring, 5, LV_PART_KNOB);
-  fast_ring_attach(ring);
+  lv_obj_set_style_arc_opa(ring, 0, LV_PART_MAIN);
+  lv_obj_set_style_arc_opa(ring, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(ring, 0, LV_PART_KNOB);
+  lv_obj_add_event_cb(ring, pixel_ring_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_add_event_cb(ring, pixel_ring_clear_cb, LV_EVENT_DRAW_PART_BEGIN, nullptr);
   lv_obj_add_flag(ring, LV_OBJ_FLAG_ADV_HITTEST);
   lv_obj_add_event_cb(ring, ring_cb, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(ring, ring_cb, LV_EVENT_VALUE_CHANGED, nullptr);
@@ -351,13 +391,13 @@ static void build_ui() {
   lv_obj_set_style_bg_color(cap, C_CARD_HI, LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(cap, LV_OPA_COVER, LV_STATE_PRESSED);
   lv_obj_add_flag(cap, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_align(cap, LV_ALIGN_CENTER, 0, -168);
+  lv_obj_align(cap, LV_ALIGN_CENTER, 0, -156);
   amb_l = label(cap, AMB_LABEL[0], &hb_inter_16, C_PUMPKIN);
   lv_obj_set_style_text_letter_space(amb_l, 1, 0);
   lv_obj_center(amb_l);
   lv_obj_add_event_cb(cap, amb_cb, LV_EVENT_CLICKED, nullptr);
 
-  lv_obj_t *vp = pill(root, ICON_VOLUME, C_CYAN, "100", &vol_l, 0, -132, vol_cb);
+  lv_obj_t *vp = pill(root, ICON_VOLUME, C_CYAN, "100", &vol_l, 0, -120, vol_cb);
   lv_obj_set_height(vp, 30);
 
   title_l = label(root, "", &hb_inter_20, C_TEXT);

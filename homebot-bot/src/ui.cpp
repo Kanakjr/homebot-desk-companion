@@ -2335,11 +2335,9 @@ void ui_init() {
   build_home(scr);
   build_wheel();
   for (int i = 1; i < UI_SCREEN_COUNT; i++) ov[i] = mk_overlay(scr);
-  build_lights(ov[UI_LIGHTS]);
   build_room_pixel(ov[UI_LIGHTS]);  // Pixel Radial Quadrant Arcs (Variation A)
   build_music(ov[UI_MUSIC]);
   build_mac(ov[UI_MAC]);
-  build_clock(ov[UI_CLOCK]);
   build_action_wheel(ov[UI_CLOCK]); // Pixel Rotary Action Wheel (Variation D)
   build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows (Variation A)
 
