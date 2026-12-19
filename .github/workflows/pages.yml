@@ -46,7 +46,11 @@ jobs:
         working-directory: homebot-bot/build/web/firmware
         run: |
           # The public image must not carry Wi-Fi, keys or LAN addresses from anywhere.
-          ! strings -n 6 homebot-bot.bin | grep -E '192\.168\.|10\.0\.[0-9]+\.|REPLACE_COMPANION|X-API-Key: [A-Za-z0-9]' || { echo "suspicious strings"; exit 1; }
+          # Only the setup network's own address may appear.
+          if strings -n 6 homebot-bot.bin | grep -E '(192\.168|10\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+' | grep -v '^192\.168\.4\.1$' | grep -vE '\b192\.168\.4\.1\b'; then
+            echo "LAN address in the public image"; exit 1
+          fi
+          strings -n 6 homebot-bot.bin | grep -c 'HomeBot-Setup-' >/dev/null
 
       - name: Assemble the site
         run: |

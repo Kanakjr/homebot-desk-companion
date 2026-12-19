@@ -120,7 +120,7 @@ static void page_root() {
   h += F("\">");
   h += F("<h2>HomeBot server</h2><div class=muted>Lights, plugs, sensors and Spotify come from a "
          "<a href='https://github.com/Kanakjr/homebot-desk-companion#homebot-server'>HomeBot</a> API. Leave empty for demo data.</div>"
-         "<div class=row><div><label>Host</label><input name=hb_host placeholder=192.168.1.20 value=\"");
+         "<div class=row><div><label>Host</label><input name=hb_host placeholder=homebot.local value=\"");
   h += esc(s.hb_host);
   h += F("\"></div><div style='flex:.4'><label>Port</label><input name=hb_port inputmode=numeric value=\"");
   h += String(s.hb_port);
