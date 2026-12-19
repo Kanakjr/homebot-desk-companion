@@ -26,7 +26,7 @@ what didn't work, and the numbers along the way. It's kept up to date as the pro
 | Dec 19 | 2.3: cards vs apps, BOOT as the back key, Cinema SKIP INTRO, colour spheres | One consistent way out of every app |
 | Dec 19 | 2.4: install from the browser, demo mode, setup network, OTA, Cinema lights scene, "Needs you" | Making it buildable by others is a different product than making it work for me |
 | Dec 19 | Security review before going public: a cross-site request hole on the settings page, fixed | "Write-only secrets" means nothing if any web page can change where they're sent |
-| next | Tap gestures from the motion sensor (tap the side instead of the screen) | In progress: recording real taps first, then designing |
+| Dec 19 | Tap gestures from the motion sensor: one recorded session, 25/30 classified, zero false triggers | Record first, then design: my knocks always come in twos |
 
 ---
 
@@ -192,14 +192,25 @@ Also in 2.4:
   brings that exact terminal forward. The companion now remembers which app each session runs in.
 - A bug from before all this: tapping a pop-in never did anything (its children swallowed the tap).
 
-## 9. Next: tap the side, not the screen
+## 9. Tap the side, not the screen
 
-Touching a small screen mounted on a monitor is awkward. The board has a motion sensor, so the plan is
-gestures like *tap the right side*, *tap the left side*, *knock on the monitor*. Rather than guess
-thresholds, the firmware streams the raw sensor at **500 Hz over USB**, a recorder page guides one
-session (each gesture 5 times, plus typing, mouse and desk bumps as "noise"), and an analysis script
-shows each gesture's signature: which axis moves first, which way, how hard, and whether normal desk
-activity ever looks the same. *(Results go here once recorded.)*
+Touching a small screen mounted on a monitor is awkward. The board has a motion sensor, so: tap the
+side of the board, or knock on the monitor behind it. Instead of guessing thresholds, the firmware
+streams raw motion at **500 Hz over USB**, a recorder page guides one session (each gesture 5 times,
+plus typing, mouse, desk bumps and screen taps as "noise"), and the analysis looks at the first few
+milliseconds of every tap.
+
+![Session timeline](journey/gestures/session-timeline.png)
+
+- **A tap is unmistakable:** the weakest tap was twice as sharp as the worst noise (pressing the
+  screen), and typing barely registers. **Zero false triggers.**
+- **Where you tapped is in the first 6 ms:** left and right kick the board in opposite directions; a
+  knock on the monitor throws it toward you. Top and bottom can't be told apart on the mount.
+- **I knock twice without thinking:** every knock was "knock-knock", ~0.2 s apart.
+- A rule-based classifier small enough for the board got **25 of 30** right. First to ship:
+  **knock-knock on the monitor** and **tap left / right**.
+
+The full study, with every graph: **[GESTURES.md](GESTURES.md)**.
 
 ---
 
@@ -226,11 +237,13 @@ activity ever looks the same. *(Results go here once recorded.)*
 | Full-frame push | ~32 ms; typical animated frame 3–6 ms (small areas) |
 | UX checks | 82, 5 failing (minor, known) |
 | Motion stream | 502 samples/s, ~0.002 g resting noise |
+| Tap study | weakest tap 0.30 g vs worst noise 0.15 g; 25/30 classified; 0 false triggers |
 
 ## For the blog post
 
 - Hero image: [`site/img/og.jpg`](../site/img/og.jpg); home evolution: [`journey/home-evolution.png`](journey/home-evolution.png).
 - Story arc: works → cute → *in the way* → design → measure → remove → let others build → security → gestures.
+- Gesture graphs: [GESTURES.md](GESTURES.md) (`journey/gestures/`), redrawn by `homebot-bot/tools/gestures/figures.py`.
 - Rules: no price, don't call it a smartwatch ("a mini companion for my desk").
 - Still to capture: a short video of SKIP INTRO and the double-tap dim on the real board, a photo of
-  the board mounted on the monitor, the gesture results.
+  the board mounted on the monitor, a clip of knock-knock once it's on the board.

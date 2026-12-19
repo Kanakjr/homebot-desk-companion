@@ -260,6 +260,7 @@ async function tick(){
   if(groups>=TARGET){ if(r.quiet_ms>DONE_QUIET_MS){ $('hint').textContent='Got it'; begin(i+1) } else $('hint').textContent='Got 5, hold still…' }
 }
 setInterval(tick,150);
+if(location.search.includes('autostart')) setTimeout(()=>$('start').click(),400);  // for screenshots
 const cv=$('c'),cx=cv.getContext('2d');
 async function plot(){const r=await (await fetch('/recent')).json();const W=cv.width=cv.clientWidth*devicePixelRatio,H=cv.height=cv.clientHeight*devicePixelRatio;
 cx.clearRect(0,0,W,H);const n=r.length;if(n<2)return;const sx=W/(n-1);
@@ -285,7 +286,7 @@ def make_handler(st):
             self.wfile.write(b)
 
         def do_GET(self):
-            if self.path == "/":
+            if self.path.split("?")[0] == "/":
                 b = PAGE.replace("__STEPS__", json.dumps(STEPS)).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
