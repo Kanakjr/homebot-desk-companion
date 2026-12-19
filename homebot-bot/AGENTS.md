@@ -44,7 +44,8 @@ homebot-bot/
     homebot_api.*            Wi-Fi + HTTP job queue on its own FreeRTOS task (homebot_net)
     companion.*              TCP link to the companion, JSON parser, reconnect + Bonjour
     companion_types.h        plain structs shared with the simulator (NowPlaying, MacStats)
-    ui.*                     v1 screens, gestures, scene wheel, night dim, IMU handling
+    companion_proto.*        hub JSON -> ui_on_* parser, Arduino-free: shared by the firmware and the emulator
+    ui.*                     screens, gestures, Home controls stack, night dim, IMU handling
     face.*                   Pumpkin's moods, reactions, gaze, speech bubble
     cat.*, cat_pack.h        cat sprite renderer; cat_pack.h is generated (git-ignored)
     movie.*                  movie mode (seek ring, controls) driven by the companion
@@ -54,7 +55,9 @@ homebot-bot/
   tools/
     cat/make_cat.py          renders the Pumpkin sprite packs from SVG (`make cat`)
     fonts/make_fonts.py      regenerates src/fonts/ from Inter and Material Icons TTFs
-    sim/                     desktop simulator: real LVGL + scripted touches -> PNGs
+    sim/                     desktop simulator: real LVGL + scripted touches -> PNGs (sim.cpp);
+                             live emulator (sim_live.cpp + live.py + live.html) and UX suite (ux_run.py).
+                             tools/ is git-ignored at the repo root: add new files here with `git add -f`
   scripts/fill_secrets.py    used by `make secrets`
   docs/
     ui-v1/screens/           simulator renders of the v1 UI (what is on the board now)
@@ -77,6 +80,8 @@ make monitor                   # serial log at 115200
 make flash BENCH=1             # self-driving benchmark build: switches screens BY ITSELF. Reflash a normal build after
 make flash TOUCHLOG=1          # logs every raw touch report and I2C error
 make -C tools/sim OUT=/tmp/homebot-sim   # simulator: PNG per screen + sheet.png
+python3 tools/sim/live.py --fixtures       # LIVE emulator in a browser: http://127.0.0.1:8470 (add --hub HOST:PORT for a real companion)
+python3 tools/sim/ux_run.py               # UX test pass against the running emulator -> build/ux/ (see docs/ux-review/)
 make cat                       # regenerate src/cat_pack.h (uv + resvg)
 ```
 
@@ -136,7 +141,9 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
     - **Home (`UI_MAC`)**: Avatar-First **Stepped Chonk Cat** (`src/chonk_cat_stencils.h`, 2 px true-black block gaps, 640 B flash) + dim Pixel-Block segmented rim + dynamic ASCII-safe caption (`src/avatar_profiles.{h,cpp}`, 11 profiles). Tap center/edge → **Stats-Up Open-Air Crosshair** (`TEMP`, `CPU`, `DISK`, `RAM`).
     - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + live repo rows (read-only `focus_session`).
     - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + **28-bar radial Pixel Equalizer** (`watch_eq_*` with bottom cutout for `MUSIC` label).
-    - **SWIPE ↓ Pixel Pet (`UI_PET`)**: Interactive Desk Buddy (`watch_pet_*`: focus XP pixel ring, bouncing ball, hopping cat, `PET`/`PLAY`/`BREW` buttons).
+    - **SWIPE ↓ Home controls (`UI_CONTROLS`, `build_controls` in `ui.cpp`)**: vertical card stack built from HomeBot entities: one card per light (ring = brightness, bulb = on/off), plugs (3 per card, **hold to switch**), Air (PM2.5 / temp / humidity, purifier mode pill). Finger down = next card, up = back, up on card 1 = home. No scenes: Pet, the Room card (`UI_LIGHTS`), the action wheel (`UI_CLOCK`) and the v1 scene wheel were removed (their enum slots stay, `open_screen` refuses them).
+    - **Hold-to-confirm (`src/hold_confirm.{h,cpp}`)**: 600 ms centre ring for anything that switches real hardware (plug rows, Macros tile). Single tap = hint only; slide or swipe cancels.
+    - **Album-art theme**: hub `{"t":"theme","accent","accent2"}` (companion `theme.py`, Spotify CDN only, `sips` 32×32) recolours the Music ring, play button and EQ; `accent: null` = default cyan.
   - **SWIPE → Dynamic Tile Carousel (`UI_TILES`, `src/watch_screens.{h,cpp}`, `src/tile_types.h`)**:
     - Zero-reflash declarative JSON tiles (`quad_arcs`, `sparkline_kv`, `matrix_grid`, `button_ring`, `metric_ring`) pushed by `homebot-companion/plugin_manager.py`, ending in the **`+ ADD TILE` Store card** (`http://127.0.0.1:8346`).
     - Default enabled: `room`, `pulse`, `git`, `macros` (optional store tiles: `printer`, `calendar`, `ops`).

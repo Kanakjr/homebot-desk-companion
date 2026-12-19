@@ -1,11 +1,9 @@
-// HomeBot Watch OS modular screens: Pixel Pet (SWIPE DOWN), Dynamic Tile Carousel (SWIPE RIGHT),
-// and radial Pixel-Block Equalizer overlay for Media (SWIPE LEFT).
+// HomeBot Watch OS modular screens: Dynamic Tile Carousel (SWIPE LEFT from home) and the radial
+// Pixel-Block Equalizer on Media. (Pixel Pet is retired: swipe down is the Home controls stack.)
 #pragma once
 #include <lvgl.h>
 #include "tile_types.h"
 
-void watch_pet_build(lv_obj_t *parent);
-void watch_pet_tick();
 
 void watch_tiles_build(lv_obj_t *parent);
 void watch_tiles_set_meta(int count);
@@ -16,6 +14,9 @@ bool watch_tiles_next();  // returns true if advanced to next tile
 bool watch_tiles_prev();  // returns true if moved back; false if already at tile 0 (return Home)
 void watch_tiles_goto(int idx);
 void watch_tiles_tick();
+int watch_tiles_current();  // index of the tile on display (simulator / tests)
+int watch_tiles_count();    // tiles incl. the + ADD TILE store card
 
 void watch_eq_build(lv_obj_t *parent);
 void watch_eq_tick(bool playing);
+void watch_eq_set_colors(uint32_t a, uint32_t b);  // album-art theme; 0, 0 = built-in palette

@@ -3,6 +3,7 @@
 #include "chonk_cat_stencils.h"
 #include "pixel_ui.h"
 #include "companion.h"
+#include "hold_confirm.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,93 +37,7 @@ static float compass_deg(float dx, float dy) {
   return a < 0 ? a + 360.0f : a;
 }
 
-// ======================================================================
-// 1. PIXEL PET / DESK BUDDY (SWIPE DOWN - FIXED)
-// ======================================================================
-
-static lv_obj_t *s_pet_cv, *s_pet_lbl;
-static uint8_t s_pet_tick = 0;
-static uint8_t s_pet_xp = 72;
-static uint32_t s_pet_happy_until = 0;
-static char s_pet_status[28] = "BUDDY LVL 7";
-
-static void pet_draw_cb(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_obj_t *o = lv_event_get_target(e);
-  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-
-  // Focus XP Pixel-Block ring
-  pixel_arc_draw(ctx, c, 212, 9, -80, 260, lv_color_hex(0x22242c), 180);
-  pixel_arc_draw(ctx, c, 212, 9, -80, (int16_t)(-80 + (340 * s_pet_xp) / 100), lv_color_hex(0x34d399), LV_OPA_COVER);
-
-  // Dashed pixel floor
-  pixel_hline_draw(ctx, c.x - 140, c.x + 140, c.y + 46, 8, 5, 14, lv_color_hex(0x2a2c38), LV_OPA_COVER);
-
-  // Bouncing golden pixel toy ball
-  static const int8_t BX[8] = {72, 86, 98, 88, 70, 56, 48, 60};
-  static const int8_t BY[8] = {28, 12, 4, 18, 30, 14, 6, 18};
-  int16_t bx = c.x + BX[s_pet_tick & 7];
-  int16_t by = c.y + BY[s_pet_tick & 7];
-  lv_draw_rect_dsc_t dsc;
-  lv_draw_rect_dsc_init(&dsc);
-  dsc.bg_opa = LV_OPA_COVER;
-  dsc.bg_color = lv_color_hex(0xffd166);
-  dsc.radius = 0;
-  lv_area_t ball = {(lv_coord_t)(bx - 8), (lv_coord_t)(by - 8), (lv_coord_t)(bx + 7), (lv_coord_t)(by + 7)};
-  lv_draw_rect(ctx, &dsc, &ball);
-
-  // Hopping Stepped Chonk Cat
-  const bool excited = (int32_t)(lv_tick_get() - s_pet_happy_until) < 0;
-  const int16_t hop = excited ? ((s_pet_tick & 1) ? -22 : -6) : ((s_pet_tick & 1) ? -6 : 0);
-  ChonkFrameId fid = excited ? ((s_pet_tick & 1) ? CHONK_HAPPY_1 : CHONK_HAPPY_0)
-                             : ((s_pet_tick & 1) ? CHONK_IDLE_1 : CHONK_IDLE_0);
-  chonk_draw_centered(ctx, fid, c.x - 32, c.y - 16 + hop, 12,
-                      lv_color_hex(excited ? 0xffd166 : 0xe07a5f),
-                      lv_color_hex(excited ? 0x34d399 : 0xffd166), false);
-}
-
-static void pet_btn_cb(lv_event_t *e) {
-  int idx = (int)(intptr_t)lv_event_get_user_data(e);
-  static const char *const MSG[3] = {"PURR!", "PLAY!", "BREW!"};
-  snprintf(s_pet_status, sizeof s_pet_status, "LVL 7 · %s", MSG[idx % 3]);
-  if (s_pet_lbl) lv_label_set_text(s_pet_lbl, s_pet_status);
-  s_pet_xp = (uint8_t)LV_MIN(100, s_pet_xp + 5);
-  s_pet_happy_until = lv_tick_get() + 1800;
-  if (s_pet_cv) lv_obj_invalidate(s_pet_cv);
-}
-
-void watch_pet_build(lv_obj_t *parent) {
-  s_pet_cv = mk_box(parent);
-  lv_obj_set_size(s_pet_cv, SCR, SCR);
-  lv_obj_set_style_bg_color(s_pet_cv, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_bg_opa(s_pet_cv, LV_OPA_COVER, 0);
-  lv_obj_add_event_cb(s_pet_cv, pet_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-
-  s_pet_lbl = mk_txt(s_pet_cv, s_pet_status, &hb_inter_16, 0x34d399);
-  lv_obj_align(s_pet_lbl, LV_ALIGN_CENTER, 0, -134);
-
-  static const char *const LBL[3] = {"PET", "PLAY", "BREW"};
-  static const uint32_t COL[3] = {0xf472b6, 0xffd166, 0x60a5fa};
-  static const int16_t BX[3] = {-96, 0, 96};
-  for (int i = 0; i < 3; i++) {
-    lv_obj_t *b = mk_box(s_pet_cv);
-    lv_obj_set_size(b, 80, 40);
-    lv_obj_align(b, LV_ALIGN_CENTER, BX[i], 102);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x14151c), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(COL[i]), 0);
-    lv_obj_set_style_border_width(b, 2, 0);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(b, pet_btn_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    lv_obj_t *t = mk_txt(b, LBL[i], &hb_inter_16, COL[i]);
-    lv_obj_center(t);
-  }
-}
-
-void watch_pet_tick() {
-  s_pet_tick++;
-  if (s_pet_cv) lv_obj_invalidate(s_pet_cv);
-}
+// (1. Pixel Pet retired: swipe down from home is now the Home controls stack in ui.cpp.)
 
 // ======================================================================
 // 2. RADIAL PIXEL EQUALIZER (MEDIA OVERLAY - SWIPE LEFT)
@@ -131,6 +46,12 @@ void watch_pet_tick() {
 static lv_obj_t *s_eq_cv;
 static uint8_t s_eq_tick = 0;
 static bool s_eq_playing = false;
+static uint32_t s_eq_a = 0, s_eq_b = 0;  // album-art theme; 0 = the built-in palette
+
+void watch_eq_set_colors(uint32_t a, uint32_t b) {
+  s_eq_a = a, s_eq_b = b;
+  if (s_eq_cv) lv_obj_invalidate(s_eq_cv);
+}
 
 static void eq_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
@@ -146,7 +67,7 @@ static void eq_draw_cb(lv_event_t *e) {
     float rad = deg * 0.01745329f;
     float wave = 0.5f + 0.5f * sinf((float)s_eq_tick * 0.7f + (float)i * 0.65f);
     int h = s_eq_playing ? (1 + (int)(wave * 2.8f)) : 1;
-    uint32_t col = (i < 16) ? 0x5fd4e6 : ((i & 1) ? 0xa78bfa : 0x34d399);
+    uint32_t col = s_eq_a ? ((i & 1) ? s_eq_b : s_eq_a) : (i < 16) ? 0x5fd4e6 : ((i & 1) ? 0xa78bfa : 0x34d399);
     for (int k = 0; k < h; k++) {
       float r = 172.0f + (float)k * 12.0f;
       int16_t x = (int16_t)(c.x + cosf(rad) * r);
@@ -195,7 +116,7 @@ static void seed_default_tiles() {
   memset(&r, 0, sizeof r);
   strlcpy(r.id, "room", sizeof r.id);
   r.tpl = TPL_QUAD_ARCS; r.accent = 0xf2994a; r.active_quad = 1;
-  const char *rl[4] = {"WORK", "MOVIE", "SLEEP", "AIR"};
+  const char *rl[4] = {"TEMP", "HUMIDITY", "AIR", "HOME"};  // information only: no scenes
   const uint32_t rc[4] = {0xf59e0b, 0xf2994a, 0x818cf8, 0x5fd4e6};
   for (int i = 0; i < 4; i++) { strlcpy(r.labels[i], rl[i], 10); r.colors[i] = rc[i]; }
   // Tile 1: Live System Pulse
@@ -328,20 +249,40 @@ static void tc_draw_cb(lv_event_t *e) {
   }
 }
 
-static void tc_tap_cb(lv_event_t *) {
+static void tc_fire(int arg) {  // arg = tile << 8 | action, so the action is the one that was held
+  const int tile = arg >> 8, k = arg & 0xff;
+  if (tile >= s_tile_count) return;
+  TileData &td = s_tiles[tile];
+  if (td.tpl == TPL_QUAD_ARCS) {
+    td.active_quad = (uint8_t)k;
+    if (s_scene_cb) s_scene_cb(k);
+    watch_tiles_render();
+  } else if (td.tpl == TPL_BUTTON_RING && k < td.btn_count) {
+    companion_tile_action(td.id, td.buttons[k].action);
+  }
+}
+
+// Tiles whose taps change the house (Room scenes) or the Mac (macros) need press-and-hold.
+static void tc_event_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_PRESSED) return hold_confirm_event(e);
   if (s_cur >= s_tile_count) return;
   lv_point_t p;
   lv_indev_get_point(lv_indev_get_act(), &p);
   TileData &td = s_tiles[s_cur];
   float a = compass_deg((float)(p.x - CX), (float)(p.y - CY));
+  const float r = sqrtf((float)((p.x - CX) * (p.x - CX) + (p.y - CY) * (p.y - CY)));
   if (td.tpl == TPL_QUAD_ARCS) {
+    if (!s_scene_cb) return;  // scenes are retired: the Room tile is read-only
+    if (r < 120) return;  // the centre (temperature, air) is information, not a scene button
     int q = (a >= 315 || a < 45) ? 0 : (a < 135) ? 1 : (a < 225) ? 2 : 3;
-    td.active_quad = (uint8_t)q;
-    if (s_scene_cb) s_scene_cb(q);
-    watch_tiles_render();
+    hold_confirm_press(p, td.colors[q], td.labels[q][0] ? td.labels[q] : "SCENE", tc_fire, s_cur << 8 | q);
   } else if (td.tpl == TPL_BUTTON_RING && td.btn_count > 0) {
     int idx = ((int)((a + 36.0f) / 72.0f)) % td.btn_count;
-    companion_tile_action(td.id, td.buttons[idx].action);
+    // Only a press on (or just around) the drawn button counts. Same geometry as tc_draw_cb.
+    const float rad = ((float)idx * 72.0f - 90.0f) * 0.01745329f;
+    const float bx = CX + cosf(rad) * 144.0f, by = CY + sinf(rad) * 144.0f;
+    if (fabsf(p.x - bx) > 38 + 16 || fabsf(p.y - by) > 22 + 16) return;
+    hold_confirm_press(p, td.buttons[idx].col, td.buttons[idx].label, tc_fire, s_cur << 8 | idx);
   }
 }
 
@@ -353,7 +294,7 @@ void watch_tiles_build(lv_obj_t *parent) {
   lv_obj_set_style_bg_opa(s_tc_cv, LV_OPA_COVER, 0);
   lv_obj_add_flag(s_tc_cv, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(s_tc_cv, tc_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  lv_obj_add_event_cb(s_tc_cv, tc_tap_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(s_tc_cv, tc_event_cb, LV_EVENT_ALL, nullptr);
 
   s_tc_title = mk_txt(s_tc_cv, "", &hb_inter_16, 0x34d399);
   lv_obj_align(s_tc_title, LV_ALIGN_CENTER, 0, -130);
@@ -401,7 +342,7 @@ void watch_tiles_render() {
   char buf[48];
   if (td.tpl == TPL_QUAD_ARCS) {
     const int q = td.active_quad & 3;
-    lv_label_set_text(s_tc_title, td.labels[q]);
+    lv_label_set_text(s_tc_title, s_scene_cb ? td.labels[q] : (td.title[0] ? td.title : "ROOM"));
     lv_obj_set_style_text_color(s_tc_title, lv_color_hex(td.colors[q]), 0);
     lv_obj_align(s_tc_title, LV_ALIGN_CENTER, 0, -56);
     lv_obj_clear_flag(s_tc_title, LV_OBJ_FLAG_HIDDEN);
@@ -520,3 +461,6 @@ void watch_tiles_goto(int idx) {
 void watch_tiles_tick() {
   if (s_tc_cv) lv_obj_invalidate(s_tc_cv);
 }
+
+int watch_tiles_current() { return s_cur; }
+int watch_tiles_count() { return s_tile_count + 1; }

@@ -43,6 +43,9 @@ void hb_load_actions() {}
 void hb_run_action(const HbAction &) {}
 void companion_focus_session(const char *) {}
 void companion_tile_action(const char *, const char *) {}
+void companion_seen(const char *) {}
+void companion_cmd(const char *a, float v) { printf("[sim] cmd %s %.1f\n", a, v); }
+void companion_ambience(const char *p) { printf("[sim] ambience %s\n", p); }
 bool hb_chat(const char *) { return true; }
 bool hb_wifi_connected() { return true; }
 
@@ -223,10 +226,10 @@ int main() {
   pump(3000);
 
   // Swipes from Home, and back.
-  swipe(150, 240, 330, 250);  // right -> Lights
+  ui_bench_goto_now(UI_CONTROLS);  // Home controls stack, first card = first light
   pump(400);
   dump_now("o1_lights");
-  printf("screen after swipe right: %s\n", lv_obj_has_flag(ui_bench_tile(UI_LIGHTS), LV_OBJ_FLAG_HIDDEN) ? "home?" : "lights");
+  printf("controls card: %d of %d\n", ui_controls_page() + 1, ui_controls_count());
   // Drag the dial from 72% down to ~25% (compass 210 + 0.25*300 = 285 deg).
   {
     auto at = [](float deg) { float a = deg * 0.0174533f; return std::pair<int, int>(233 + (int)(205 * sinf(a)), 233 - (int)(205 * cosf(a))); };
@@ -241,17 +244,17 @@ int main() {
   // A swipe that starts on the bulb button must not toggle the light.
   swipe(233, 291, 233, 150);
   pump(400);
-  printf("screen after swipe up on the bulb: %s\n", lv_obj_has_flag(ui_bench_tile(UI_LIGHTS), LV_OBJ_FLAG_HIDDEN) ? "home" : "lights (BAD)");
+  printf("after swipe up on the bulb: card %d (a swipe, not a bulb tap)\n", ui_controls_page() + 1);
   // Swiping back from the bezel (away from the knob) must not drag the dial: no command, just home.
   {
-    ui_bench_goto_now(UI_HOME);
-    swipe(150, 240, 330, 250);  // Lights (knob at 25%, left side)
+    ui_bench_goto_now(UI_CONTROLS);
+    ui_controls_goto(0);
     pump(300);
     const int l0 = n_light_cmds;
     swipe(430, 240, 160, 240);  // from the right bezel
     pump(300);
-    printf("bezel swipe on Lights: %s, %d light commands (want home, 0)\n",
-           lv_obj_has_flag(ui_bench_tile(UI_LIGHTS), LV_OBJ_FLAG_HIDDEN) ? "home" : "lights", n_light_cmds - l0);
+    printf("bezel swipe on a light card: %s, %d light commands (want home, 0)\n",
+           lv_obj_has_flag(ui_bench_tile(UI_CONTROLS), LV_OBJ_FLAG_HIDDEN) ? "home" : "controls", n_light_cmds - l0);
     ui_bench_goto_now(UI_HOME);
     swipe(330, 240, 140, 250);  // Music (knob at 42%, top left)
     pump(300);
@@ -281,28 +284,7 @@ int main() {
   dump_now("o4_clock");
   swipe(240, 330, 240, 140);
   pump(300);
-  // Tap the right collar arc -> Music, then wait for the 12 s auto-return.
-  tap_at(233 + 214, 233);
-  pump(400);
-  printf("tap right arc: %s\n", lv_obj_has_flag(ui_bench_tile(UI_MUSIC), LV_OBJ_FLAG_HIDDEN) ? "home (BAD)" : "music");
-  pump(12600);
-  printf("after 12.6 s idle: %s\n", lv_obj_has_flag(ui_bench_tile(UI_HOME), LV_OBJ_FLAG_HIDDEN) ? "overlay (BAD)" : "home");
-
-  // Scene wheel: hold Pumpkin, slide to Chill, let go.
-  press(233, 260, 600);
-  pump(200);
-  dump_now("w0_wheel");
-  move_to(233 + (int)(176 * sinf(72 * 0.0174533f)), 233 - (int)(176 * cosf(72 * 0.0174533f)), 10);
-  pump(500);
-  dump_now("w1_wheel_chill");
-  release();
-  pump(300);
-  dump_now("w2_scene_toast");
-  pump(3000);
-  // Sleep maps to the Good Night skill.
-  ui_debug_wheel(3);
-  pump(200);
-  ui_debug_wheel(-2);
+  // (v1 collar-arc taps and the 12 s auto-return are gone: the UX suite in ux_run.py covers dwell.)
 
   // Mac running hot: red collar, worried Pumpkin looking down.
   for (int i = 0; i < 3; i++) ui_on_sys({96, 70, 91, 0});
@@ -379,15 +361,16 @@ int main() {
   ui_on_agents(ag);
   ui_on_sys({28, 62, 49, 0, 28});
 
-  ui_bench_goto_now(UI_LIGHTS);
+  ui_bench_goto_now(UI_CONTROLS);
+  ui_controls_goto(ui_controls_count() - 2);
   pump(200);
-  dump_now("p1_room");
+  dump_now("p1_plugs");
+  ui_controls_goto(ui_controls_count() - 1);
+  pump(200);
+  dump_now("p1_air");
   ui_bench_goto_now(UI_CREW);
   pump(200);
   dump_now("p2_crew");
-  ui_bench_goto_now(UI_CLOCK);
-  pump(200);
-  dump_now("p3_action_wheel");
   ui_bench_goto_now(UI_MAC);
   tap_at(233, 233);
   pump(450);
@@ -397,9 +380,10 @@ int main() {
   dump_now("p5_music_pixel");
 
   // Watch OS 2.1 screens: Pixel Pet, Media+EQ, Tile Carousel (Room, Pulse, Git, Macros, + Add Tile)
-  ui_bench_goto_now(UI_PET);
+  ui_bench_goto_now(UI_CONTROLS);
+  ui_controls_goto(0);
   pump(500);
-  dump_now("w_pet");
+  dump_now("w_controls");
 
   ui_bench_goto_now(UI_MUSIC);
   pump(600);

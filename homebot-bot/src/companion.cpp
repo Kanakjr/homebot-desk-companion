@@ -1,5 +1,6 @@
 // HomeBot Companion link. See companion.h.
 #include "companion.h"
+#include "companion_proto.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <ArduinoJson.h>
@@ -38,139 +39,6 @@ static bool s_mdns_started;
       board_lvgl_unlock();     \
     }                          \
   } while (0)
-
-static void copy(char *dst, size_t n, JsonVariantConst v) {
-  const char *s = v | "";
-  strlcpy(dst, s, n);
-}
-
-static uint32_t parse_hex(JsonVariantConst v, uint32_t fallback) {
-  const char *s = v | "";
-  if (!s || !s[0]) return fallback;
-  return (uint32_t)strtoul(s[0] == '#' ? s + 1 : s, nullptr, 16);
-}
-
-static void handle(const char *line) {
-  JsonDocument doc;
-  if (deserializeJson(doc, line)) return;
-  const char *t = doc["t"] | "";
-  if (!strcmp(t, "np")) {
-    NowPlaying np{};
-    copy(np.state, sizeof np.state, doc["state"]);
-    copy(np.title, sizeof np.title, doc["title"]);
-    copy(np.sub, sizeof np.sub, doc["sub"]);
-    copy(np.kind, sizeof np.kind, doc["kind"]);
-    np.dur = doc["dur"] | 0.0f;
-    np.pos = doc["pos"] | 0.0f;
-    np.vol = doc["vol"] | -1;
-    Serial.printf("[companion] np %s \"%s\" %.0f/%.0f s\n", np.state, np.title, np.pos, np.dur);
-    UI_CALL(movie_on_now_playing(np));
-  } else if (!strcmp(t, "tick")) {
-    float pos = doc["pos"] | 0.0f;
-    char state[8];
-    copy(state, sizeof state, doc["state"]);
-    UI_CALL(movie_on_tick(pos, state));
-  } else if (!strcmp(t, "sys")) {
-    MacStats m{doc["cpu"] | -1, doc["ram"] | -1, doc["disk"] | -1, doc["therm"] | -1, doc["bright"] | -1};
-    UI_CALL(ui_on_sys(m));
-  } else if (!strcmp(t, "context")) {
-    ContextState ctx{};
-    copy(ctx.face, sizeof ctx.face, doc["face"]);
-    copy(ctx.app, sizeof ctx.app, doc["app"]);
-    copy(ctx.line, sizeof ctx.line, doc["line"]);
-    ctx.progress = doc["progress"] | -1.0f;
-    const char *acc = doc["accent"] | "#e07a5f";
-    ctx.accent = (uint32_t)strtoul(acc[0] == '#' ? acc + 1 : acc, nullptr, 16);
-    ctx.pin = doc["pin"] | false;
-    UI_CALL(ui_on_context(ctx));
-  } else if (!strcmp(t, "agents")) {
-    AgentsState ag{};
-    ag.usage_pct = doc["usage"]["pct"] | -1;
-    ag.resets_in_min = doc["usage"]["resets_in_min"] | -1;
-    ag.gemini_usage_pct = doc["gemini_usage"]["pct"] | -1;
-    JsonArrayConst arr = doc["sessions"].as<JsonArrayConst>();
-    int n = 0;
-    for (JsonObjectConst o : arr) {
-      if (n >= 4) break;
-      AgentInfo &a = ag.sessions[n++];
-      copy(a.id, sizeof a.id, o["id"]);
-      copy(a.repo, sizeof a.repo, o["repo"]);
-      copy(a.provider, sizeof a.provider, o["provider"]);
-      copy(a.task, sizeof a.task, o["task"]);
-      copy(a.step, sizeof a.step, o["step"]);
-      const char *st = o["state"] | "working";
-      a.state = !strcmp(st, "waiting") ? AGENT_WAITING
-              : !strcmp(st, "done")    ? AGENT_DONE
-              : !strcmp(st, "error")   ? AGENT_ERROR
-                                       : AGENT_WORKING;
-      a.since = o["since"] | 0u;
-    }
-    ag.count = n;
-    UI_CALL(ui_on_agents(ag));
-  } else if (!strcmp(t, "event")) {
-    PopinEvent ev{};
-    copy(ev.kind, sizeof ev.kind, doc["kind"]);
-    copy(ev.text, sizeof ev.text, doc["text"]);
-    copy(ev.mood, sizeof ev.mood, doc["mood"]);
-    copy(ev.target, sizeof ev.target, doc["target"]);
-    copy(ev.id, sizeof ev.id, doc["id"]);
-    UI_CALL(ui_on_event(ev));
-  } else if (!strcmp(t, "tiles_meta")) {
-    int count = doc["count"] | 0;
-    UI_CALL(ui_on_tiles_meta(count));
-  } else if (!strcmp(t, "tile")) {
-    TileData td{};
-    copy(td.id, sizeof td.id, doc["id"]);
-    td.idx = (uint8_t)(doc["idx"] | 0);
-    td.total = (uint8_t)(doc["of"] | 1);
-    const char *tpl = doc["tpl"] | "metric_ring";
-    td.tpl = !strcmp(tpl, "quad_arcs")    ? TPL_QUAD_ARCS
-           : !strcmp(tpl, "sparkline_kv") ? TPL_SPARKLINE_KV
-           : !strcmp(tpl, "matrix_grid")  ? TPL_MATRIX_GRID
-           : !strcmp(tpl, "button_ring")  ? TPL_BUTTON_RING
-                                          : TPL_METRIC_RING;
-    td.accent = parse_hex(doc["accent"], 0xe07a5f);
-    td.pct = (int16_t)(doc["pct"] | 0);
-    copy(td.title, sizeof td.title, doc["title"]);
-    copy(td.metric, sizeof td.metric, doc["metric"]);
-    copy(td.sub, sizeof td.sub, doc["sub"]);
-    copy(td.spark, sizeof td.spark, doc["spark"]);
-    copy(td.grid, sizeof td.grid, doc["grid"]);
-    td.active_quad = (uint8_t)(doc["active"] | 1);
-
-    JsonArrayConst rows = doc["rows"].as<JsonArrayConst>();
-    int rn = 0;
-    for (JsonArrayConst r : rows) {
-      if (rn >= 3) break;
-      copy(td.rows[rn].key, sizeof td.rows[rn].key, r[0]);
-      copy(td.rows[rn].val, sizeof td.rows[rn].val, r[1]);
-      td.rows[rn].col = parse_hex(r[2], 0x34d399);
-      rn++;
-    }
-    td.row_count = (uint8_t)rn;
-
-    JsonArrayConst btns = doc["buttons"].as<JsonArrayConst>();
-    int bn = 0;
-    for (JsonArrayConst b : btns) {
-      if (bn >= 5) break;
-      copy(td.buttons[bn].label, sizeof td.buttons[bn].label, b[0]);
-      copy(td.buttons[bn].action, sizeof td.buttons[bn].action, b[1]);
-      td.buttons[bn].col = parse_hex(b[2], 0x5fd4e6);
-      bn++;
-    }
-    td.btn_count = (uint8_t)bn;
-
-    JsonArrayConst lbls = doc["labels"].as<JsonArrayConst>();
-    JsonArrayConst cols = doc["colors"].as<JsonArrayConst>();
-    for (int i = 0; i < 4; i++) {
-      copy(td.labels[i], sizeof td.labels[i], lbls[i]);
-      td.colors[i] = parse_hex(cols[i], 0xf2994a);
-    }
-    UI_CALL(ui_on_tile(td));
-  } else if (!strcmp(t, "mood")) {
-    // reserved: superseded by v2 event
-  }
-}
 
 static bool send_now(WiFiClient &c, const char *json) {
   size_t n = strlen(json);
@@ -242,7 +110,7 @@ static void link_task(void *) {
           line[len] = 0;
           if (len) {
             if (!strncmp(line, "{\"t\":\"ping\"", 11)) send_now(c, "{\"t\":\"pong\"}");
-            else handle(line);
+            else companion_handle_line(line);
           }
           len = 0;
         } else if (len < LINE_MAX - 1) {

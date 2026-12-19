@@ -52,7 +52,10 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
 #ifndef HB_ALWAYS_ON
 #define HB_ALWAYS_ON          1
 #endif
-#define HB_FACE_RETURN_MS     60000
+#define HB_FACE_RETURN_MS     60000   // a static card (tiles, pet, idle music) goes home after this long untouched
+// A "live" card (Music while something plays, Crew while an agent works or waits) stays up while it
+// is showing something that changes, up to this long, then goes home anyway (AMOLED burn-in).
+#define HB_LIVE_RETURN_MS     600000
 
 #define HB_MAX_ENTITIES 24
 #define HB_MAX_ACTIONS  16

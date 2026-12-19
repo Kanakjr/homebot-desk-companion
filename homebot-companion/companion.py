@@ -14,7 +14,8 @@ needs HomeBot's all-powerful API key for movie mode.
                   {"t": "np", "state": "idle"}            (nothing playing)
   hub -> board    the same "np" (on change) and {"t": "tick", "pos", "state"} every 5 s,
                   {"t": "mood", "mood", "hold"}, {"t": "ping"},
-                  {"t": "sys", "cpu", "ram", "disk", "therm"} every 5 s (Mac health, for the board's rings)
+                  {"t": "sys", "cpu", "ram", "disk", "therm"} every 5 s (Mac health, for the board's rings),
+                  {"t": "theme", "accent", "accent2"} on a new Spotify cover (theme.py; accent null = default)
   board -> hub    {"t": "cmd", "a": "toggle" | "play" | "pause" | "seek" | "seek_rel" | "vol" | "next", "v": n}
                   {"t": "amb", "preset": "movie" | "pause" | "bright" | "off"}, {"t": "event", "e": "pet"},
                   {"t": "pong"}
@@ -45,6 +46,7 @@ from context import ContextEngine
 from hookserver import HookServer
 from plugin_manager import PluginManager
 from signals import sample_signals
+from theme import ThemeTracker
 from stats import SysStats as ExtendedSysStats
 
 log = logging.getLogger("companion")
@@ -249,6 +251,7 @@ class Hub:
         self.ctx_engine = ContextEngine()
         self.last_ctx = None
         self.last_signals = {"front_app": "", "idle_s": 0, "spotify": None}
+        self.theme = ThemeTracker()
         self.plugins = PluginManager()
         self.last_tiles_at = 0.0
         self.hook_server = None
@@ -367,6 +370,7 @@ class Hub:
             if self.sys:
                 await c.send(self.sys)
             await c.send(self.agents.to_message())
+            await c.send(self.theme.current)
             for tile in await asyncio.to_thread(self.plugins.build_tiles, self.plugin_ctx()):
                 await c.send(tile)
         try:
@@ -536,6 +540,9 @@ class Hub:
                     await self.broadcast_boards(ev)
                 self.last_signals = await asyncio.to_thread(sample_signals)
                 await self.refresh_context()
+                theme = await asyncio.to_thread(self.theme.update, self.last_signals.get("spotify"))
+                if theme:
+                    await self.broadcast_boards(theme)
                 now = time.monotonic()
                 if now - self.last_tiles_at >= 8.0:
                     self.last_tiles_at = now

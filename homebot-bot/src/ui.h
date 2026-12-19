@@ -21,16 +21,22 @@ void ui_on_context(const ContextState &ctx);
 void ui_on_agents(const AgentsState &ag);
 void ui_on_event(const PopinEvent &ev);
 void ui_on_tiles_meta(int count);
+void ui_on_theme(uint32_t accent, uint32_t accent2, bool set);  // album-art accent for Music (set=false: default)
 void ui_on_tile(const TileData &tile);
 
 // True while the screen is on (the network task only polls then). Lock-free.
 bool ui_is_awake();
 
-// Screens: Watch OS layout (fixed Crew/Music/Pet + dynamic right Tile Carousel).
-enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_PET, UI_TILES, UI_SCREEN_COUNT };
+// Screens: Watch OS layout (Crew up, Music left, Home controls down, Tile Carousel right).
+// UI_LIGHTS and UI_CLOCK are retired (the scene dials); the slots stay so screen numbers in tools
+// and logs don't shift. UI_CONTROLS is the Home controls stack (swipe down from home).
+enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_CONTROLS, UI_TILES, UI_SCREEN_COUNT };
 
 // Benchmark / simulator helpers (lock held by caller).
 void ui_bench_goto(int screen);      // animated, like a swipe
 void ui_bench_goto_now(int screen);  // no animation
 lv_obj_t *ui_bench_tile(int screen); // the screen's container
-void ui_debug_wheel(int hover);      // open the scene wheel with a segment hovered (-1 none, -2 close)
+int ui_current_screen();             // the UiScreen on display (simulator / tests)
+void ui_controls_goto(int page);     // Home controls stack: jump to a card
+int ui_controls_page();
+int ui_controls_count();

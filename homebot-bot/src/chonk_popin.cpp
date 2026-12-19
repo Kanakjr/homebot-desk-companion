@@ -12,6 +12,17 @@ static lv_obj_t *s_label = nullptr;
 static lv_obj_t *s_cat = nullptr;
 static lv_timer_t *s_anim_timer = nullptr;
 static lv_timer_t *s_hide_timer = nullptr;
+static PopinEvent s_ev{};
+static void (*s_on_tap)(const PopinEvent &) = nullptr;
+
+void chonk_popin_set_on_tap(void (*fn)(const PopinEvent &)) { s_on_tap = fn; }
+
+// How long a pop-in stays: something that waits on the user stays until it is seen (or replaced).
+static uint32_t popin_ms(const PopinEvent &ev) {
+  if (!strcmp(ev.kind, "agent_waiting")) return 45000;
+  if (!strcmp(ev.kind, "build_fail") || !strcmp(ev.kind, "hot")) return 15000;
+  return 6000;
+}
 
 static ChonkFrameId s_frames[2] = { CHONK_IDLE_0, CHONK_IDLE_1 };
 static uint8_t s_fidx = 0;
@@ -39,7 +50,9 @@ static void hide_cb(lv_timer_t *) {
 }
 
 static void tap_cb(lv_event_t *) {
+  const PopinEvent ev = s_ev;
   chonk_popin_dismiss();
+  if (s_on_tap) s_on_tap(ev);  // e.g. open the card it is about (Crew for an agent waiting)
 }
 
 void chonk_popin_init() {
@@ -108,7 +121,8 @@ void chonk_popin_show(const PopinEvent &ev, uint32_t accent_hex) {
   lv_timer_resume(s_anim_timer);
 
   if (s_hide_timer) lv_timer_del(s_hide_timer);
-  s_hide_timer = lv_timer_create(hide_cb, 6000, nullptr);
+  s_ev = ev;
+  s_hide_timer = lv_timer_create(hide_cb, popin_ms(ev), nullptr);
   lv_timer_set_repeat_count(s_hide_timer, 1);
 }
 

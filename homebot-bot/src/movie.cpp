@@ -15,8 +15,9 @@
 #ifdef ARDUINO
 #include "companion.h"
 #else
-static void companion_cmd(const char *a, float v = NAN) { printf("[sim] cmd %s %.1f\n", a, v); }
-static void companion_ambience(const char *p) { printf("[sim] ambience %s\n", p); }
+// Simulator: the sim provides these (logs them, and the live sim can forward them to a hub).
+void companion_cmd(const char *a, float v = NAN);
+void companion_ambience(const char *p);
 #endif
 
 #define C_PUMPKIN lv_color_hex(0xF2994A)

@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HomeBot Bot · live emulator</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#17181d; --line:#2a2b33; --text:#e9e6e1; --muted:#8d8a86; --acc:#f2994a; --bad:#ff5f5f; --ok:#7ed69a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; display:flex; min-height:100vh; }
+  main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; }
+  aside { width:380px; background:var(--panel); border-left:1px solid var(--line); padding:14px; overflow:auto; height:100vh; display:flex; flex-direction:column; gap:12px; }
+  h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 6px; font-weight:600; }
+  .device { position:relative; border-radius:50%; padding:18px; background:radial-gradient(circle at 30% 25%, #3a3c42, #1b1c20 70%); box-shadow:0 18px 50px #0008, inset 0 0 0 2px #45474e; }
+  .screen { position:relative; width:466px; height:466px; border-radius:50%; overflow:hidden; background:#000; touch-action:none; cursor:none; }
+  .screen canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #finger { position:absolute; pointer-events:none; border-radius:50%; border:2px solid #fff8; background:#ffffff18; transform:translate(-50%,-50%); display:none; }
+  #finger.down { background:#f2994a55; border-color:var(--acc); }
+  .bar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; justify-content:center; }
+  button, select { background:#22232a; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px 9px; font:inherit; cursor:pointer; }
+  button:hover { border-color:#4a4b55; }
+  button.on { border-color:var(--acc); color:var(--acc); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-variant-numeric:tabular-nums; }
+  .kv b { color:var(--muted); font-weight:500; }
+  .big { font-size:18px; font-weight:600; }
+  #log { font:11px/1.4 ui-monospace, Menlo, monospace; background:#0b0c0f; border:1px solid var(--line); border-radius:8px; padding:8px; height:260px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  #log .fx { color:var(--acc); } #log .hub { color:#7cc4ff; } #log .warn { color:var(--bad); }
+  textarea { width:100%; height:64px; background:#0b0c0f; color:var(--text); border:1px solid var(--line); border-radius:8px; font:11px ui-monospace, Menlo, monospace; padding:6px; }
+  #legend { display:flex; flex-direction:column; gap:3px; font-size:11px; max-height:170px; overflow:auto; }
+  #legend span { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+  .hint { color:var(--muted); font-size:11px; }
+  .dwell { height:6px; background:#26272e; border-radius:3px; overflow:hidden; }
+  .dwell i { display:block; height:100%; background:var(--acc); width:0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="device" id="device">
+    <div class="screen" id="screen">
+      <canvas id="cv" width="466" height="466"></canvas>
+      <canvas id="ov" width="466" height="466"></canvas>
+      <div id="finger"></div>
+    </div>
+  </div>
+  <div class="bar">
+    <button data-swipe="right" title="finger moves left → right (←)">⟶ swipe right</button>
+    <button data-swipe="left" title="finger moves right → left (→)">⟵ swipe left</button>
+    <button data-swipe="up">↑ swipe up</button>
+    <button data-swipe="down">↓ swipe down</button>
+    <button id="home">Home</button>
+    <button id="ff">+12 s idle</button>
+    <button id="shot">Screenshot</button>
+  </div>
+  <div class="bar">
+    <label class="hint">Scale <select id="scale"><option value="1">1×</option><option value="1.4">1.4×</option><option value="real">real size (≈36 mm)</option></select></label>
+    <button id="t-finger" class="on">Finger 9 mm</button>
+    <button id="t-targets">Tap targets</button>
+    <button id="t-tapmap">Tap map</button>
+  </div>
+  <div class="hint">Drag on the screen to swipe, click to tap, hold to long-press. Arrow keys swipe. Touches go through the board's 40 ms press filter.</div>
+</main>
+<aside>
+  <section>
+    <h2>Now</h2>
+    <div class="big" id="scr">…</div>
+    <div class="kv" style="margin-top:6px">
+      <b>on screen</b><span id="dwell">0 s</span>
+      <b>idle</b><span id="idle">0 s</span>
+      <b>redraw</b><span id="redraw">–</span>
+      <b>overlays</b><span id="flags">–</span>
+      <b>hub</b><span id="hub">–</span>
+    </div>
+    <div class="dwell" title="idle vs the 12 s overlay auto-return"><i id="dwellbar"></i></div>
+  </section>
+  <section>
+    <h2>Hub messages (real companion protocol)</h2>
+    <div class="bar" id="fixtures" style="justify-content:flex-start"></div>
+    <textarea id="inj">{"t":"event","kind":"agent_waiting","text":"cinema wants to run Bash","mood":"surprised","target":"crew","id":"s1"}</textarea>
+    <button id="send">Inject line</button>
+  </section>
+  <section id="mapsec" style="display:none">
+    <h2>Tap map legend</h2>
+    <div id="legend"></div>
+  </section>
+  <section style="flex:1; display:flex; flex-direction:column">
+    <h2>Log · FX = what the board sent</h2>
+    <div id="log"></div>
+  </section>
+</aside>
+<script>
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), ov = $('#ov'), octx = ov.getContext('2d');
+const img = ctx.createImageData(466, 466);
+for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+let frame = -1, SCREENS = [], logNext = 0, lastScreen = null, screenSince = Date.now();
+const api = (p, body) => fetch(p, body === undefined ? {} : {method: 'POST', body});
+const cmd = c => api('/cmd', c);
+
+async function pollFrame() {
+  try {
+    const r = await fetch('/frame?since=' + frame);
+    if (r.status === 200) {
+      frame = +r.headers.get('X-Frame');
+      const b = new Uint8Array(await r.arrayBuffer());
+      const d = img.data;
+      for (let i = 0, j = 0; i < b.length; i += 3, j += 4) { d[j] = b[i]; d[j+1] = b[i+1]; d[j+2] = b[i+2]; }
+      ctx.putImageData(img, 0, 0);
+    }
+  } catch (e) {}
+  setTimeout(pollFrame, 50);
+}
+
+async function pollState() {
+  try {
+    const s = await (await api('/cmd', 'state')).json();
+    if (s.screen !== lastScreen) { lastScreen = s.screen; screenSince = Date.now(); if (mapOn) clearMap(); if (tgtOn) drawTargets(); }
+    let name = SCREENS[s.screen] || s.screen;
+    if (s.screen === 7) name += ` · tile ${s.tile + 1}/${s.tiles}`;
+    if (s.movie) name = 'MOVIE MODE';
+    $('#scr').textContent = name;
+    $('#dwell').textContent = ((Date.now() - screenSince) / 1000).toFixed(0) + ' s';
+    $('#idle').textContent = (s.idle_ms / 1000).toFixed(1) + ' s';
+    $('#dwellbar').style.width = (s.screen === 3 ? 0 : Math.min(100, s.idle_ms / 120)) + '%';
+    $('#redraw').textContent = `${(s.px_per_s / 1000).toFixed(0)} kpx/s · ${s.flushes_per_s} flush/s`;
+    $('#flags').textContent = [s.popin && 'pop-in', s.touch && 'touching'].filter(Boolean).join(', ') || 'none';
+  } catch (e) {}
+  setTimeout(pollState, 400);
+}
+
+async function pollLog() {
+  try {
+    const r = await (await fetch('/log?since=' + logNext)).json();
+    logNext = r.next;
+    const el = $('#log');
+    for (const l of r.lines) {
+      const d = document.createElement('div');
+      d.textContent = new Date(l.t * 1000).toLocaleTimeString() + '  ' + l.line;
+      if (l.line.startsWith('FX')) d.className = 'fx';
+      else if (l.line.startsWith('HUB')) d.className = 'hub';
+      else if (/BAD|error|EXITED|held/.test(l.line)) d.className = 'warn';
+      el.appendChild(d);
+    }
+    while (el.childNodes.length > 600) el.removeChild(el.firstChild);
+    if (r.lines.length) el.scrollTop = el.scrollHeight;
+  } catch (e) {}
+  setTimeout(pollLog, 500);
+}
+
+// ---- touch ----
+const scr = $('#screen'), finger = $('#finger');
+let down = false, lastMove = 0, fingerOn = true;
+function pt(e) {
+  const r = scr.getBoundingClientRect();
+  return [Math.round((e.clientX - r.left) * 466 / r.width), Math.round((e.clientY - r.top) * 466 / r.height)];
+}
+function placeFinger(e) {
+  const r = scr.getBoundingClientRect(), k = r.width / 466;
+  const d = 9 * 12.84 * k;  // 9 mm fingertip at ~326 ppi (12.84 px/mm)
+  finger.style.width = finger.style.height = d + 'px';
+  finger.style.left = (e.clientX - r.left) + 'px';
+  finger.style.top = (e.clientY - r.top) + 'px';
+  finger.style.display = fingerOn ? 'block' : 'none';
+}
+scr.addEventListener('pointerdown', e => { scr.setPointerCapture(e.pointerId); down = true; finger.classList.add('down'); const [x, y] = pt(e); cmd(`down ${x} ${y}`); });
+scr.addEventListener('pointermove', e => { placeFinger(e); if (!down) return; const t = performance.now(); if (t - lastMove < 15) return; lastMove = t; const [x, y] = pt(e); cmd(`move ${x} ${y}`); });
+scr.addEventListener('pointerup', e => { down = false; finger.classList.remove('down'); cmd('up'); });
+scr.addEventListener('pointerleave', () => { finger.style.display = 'none'; });
+const SW = {right: '120 233 350 233', left: '350 233 120 233', up: '233 350 233 120', down: '233 120 233 350'};
+document.querySelectorAll('[data-swipe]').forEach(b => b.onclick = () => cmd('swipe ' + SW[b.dataset.swipe]));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  const m = {ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down'}[e.key];
+  if (m) { cmd('swipe ' + SW[m]); e.preventDefault(); }
+});
+$('#home').onclick = () => cmd('goto 3');
+$('#ff').onclick = () => cmd('ff 12100');
+$('#shot').onclick = async () => { const r = await (await api('/shot?name=live_' + Date.now(), '')).json(); alert('Saved ' + r.path); };
+$('#send').onclick = () => api('/inject', $('#inj').value);
+$('#t-finger').onclick = e => { fingerOn = !fingerOn; e.target.classList.toggle('on', fingerOn); };
+$('#scale').onchange = e => {
+  const v = e.target.value, dev = $('#device');
+  dev.style.zoom = '';
+  if (v === 'real') { scr.style.width = scr.style.height = '36.3mm'; }
+  else { scr.style.width = scr.style.height = (466 * +v) + 'px'; }
+  if (tgtOn) drawTargets();
+};
+
+// ---- overlays: tap targets from the LVGL tree, tap map from real taps ----
+let tgtOn = false, mapOn = false;
+async function drawTargets() {
+  octx.clearRect(0, 0, 466, 466);
+  if (!tgtOn) return;
+  const t = await (await api('/cmd', 'targets')).json();
+  for (const o of t) {
+    const w = o.x2 - o.x1 + 1, h = o.y2 - o.y1 + 1;
+    if (w <= 0 || h <= 0) continue;
+    const small = Math.min(w, h) < 90;  // 7 mm
+    octx.strokeStyle = small ? '#ff5f5f' : '#7ed69a';
+    octx.lineWidth = 2;
+    octx.strokeRect(o.x1 + 1, o.y1 + 1, w - 2, h - 2);
+    octx.fillStyle = small ? '#ff5f5f' : '#7ed69a';
+    octx.font = '11px ui-monospace';
+    octx.fillText(`${o.label || ''} ${(w / 12.84).toFixed(1)}×${(h / 12.84).toFixed(1)}mm`, o.x1 + 4, o.y1 + 13);
+  }
+}
+$('#t-targets').onclick = e => { tgtOn = !tgtOn; mapOn = false; $('#t-tapmap').classList.remove('on'); e.target.classList.toggle('on', tgtOn); drawTargets(); };
+function clearMap() { octx.clearRect(0, 0, 466, 466); $('#mapsec').style.display = 'none'; mapOn = false; $('#t-tapmap').classList.remove('on'); }
+const PAL = ['#00000000', '#ff5f5f', '#5fd4e6', '#ffd166', '#c3a6ff', '#7ed69a', '#f472b6', '#7cc4ff', '#ff9b6a', '#a3e635', '#fb7185', '#38bdf8', '#e879f9', '#facc15'];
+$('#t-tapmap').onclick = async e => {
+  if (mapOn) return clearMap();
+  tgtOn = false; $('#t-targets').classList.remove('on');
+  e.target.textContent = 'Mapping…';
+  const s = await (await api('/cmd', 'state')).json();
+  const m = await (await api('/cmd', `tapmap ${s.screen} 10 ${s.screen === 7 ? s.tile : -1}`)).json();
+  e.target.textContent = 'Tap map';
+  mapOn = true; e.target.classList.add('on');
+  const none = `screen=${m.screen}` + (m.screen === 7 ? `,tile=${m.tile}` : '');
+  const sigs = [...new Set(m.points.map(p => p.sig))].filter(x => x !== none);
+  octx.clearRect(0, 0, 466, 466);
+  for (const p of m.points) {
+    const i = sigs.indexOf(p.sig);
+    if (i < 0) continue;
+    octx.fillStyle = PAL[1 + i % (PAL.length - 1)] + '88';
+    octx.fillRect(p.x - 5, p.y - 5, 10, 10);
+  }
+  const lg = $('#legend'); lg.innerHTML = '';
+  sigs.forEach((s, i) => {
+    const n = m.points.filter(p => p.sig === s).length;
+    const d = document.createElement('div');
+    d.innerHTML = `<span style="background:${PAL[1 + i % (PAL.length - 1)]}"></span>${n} pts · `;
+    d.appendChild(document.createTextNode(s.replace(/screen=(\d)/, (_, k) => '→ ' + SCREENS[k])));
+    lg.appendChild(d);
+  });
+  $('#mapsec').style.display = '';
+  setTimeout(() => cmd('goto ' + s.screen), 50);
+};
+
+(async () => {
+  const info = await (await fetch('/info')).json();
+  SCREENS = info.screens;
+  $('#hub').textContent = info.hub_addr ? (info.hub ? 'connected ' : 'connecting ') + info.hub_addr : 'offline (fixtures only)';
+  const fx = await (await fetch('/fixtures')).json();
+  for (const n of fx) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => api('/fixture?name=' + n, ''); $('#fixtures').appendChild(b); }
+  pollFrame(); pollState(); pollLog();
+})();
+</script>
+</body>
+</html>

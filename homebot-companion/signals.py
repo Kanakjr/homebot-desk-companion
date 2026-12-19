@@ -31,7 +31,7 @@ def idle_seconds():
 
 
 def spotify_state():
-    """Return dict {state, title, artist, pos, dur, vol} if Spotify is already running, else None."""
+    """Return dict {state, title, artist, pos, dur, vol, art} if Spotify is already running, else None."""
     check = _run("pgrep", "-x", "Spotify")
     if not check:
         return None
@@ -44,7 +44,11 @@ def spotify_state():
         '  set du to (duration of current track) / 1000\n'
         '  set po to player position\n'
         '  set vo to sound volume\n'
-        '  return st & "||" & tr & "||" & ar & "||" & po & "||" & du & "||" & vo\n'
+        '  set aw to ""\n'
+        '  try\n'
+        '    set aw to artwork url of current track\n'
+        '  end try\n'
+        '  return st & "||" & tr & "||" & ar & "||" & po & "||" & du & "||" & vo & "||" & aw\n'
         'end tell'
     )
     out = _run("osascript", "-e", script, timeout=2.0)
@@ -61,6 +65,7 @@ def spotify_state():
             "pos": round(float(parts[3]), 1),
             "dur": round(float(parts[4]), 1),
             "vol": int(float(parts[5])),
+            "art": parts[6].strip() if len(parts) > 6 else "",
         }
     except ValueError:
         return None

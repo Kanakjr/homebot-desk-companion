@@ -1,0 +1,533 @@
+#!/usr/bin/env python3
+"""UX test pass against the live emulator (tools/sim/live.py must be running).
+
+Runs scripted user journeys through the real UI, takes a screenshot at every step, maps what a
+tap does at every point of each screen, audits tap-target sizes and checks dwell / accidental-exit
+behaviour. Writes <out>/results.json, <out>/*.png and <out>/report.md.
+
+    python3 tools/sim/ux_run.py --spawn            # or: make -C tools/sim ux  (own offline emulator)
+    python3 tools/sim/ux_run.py --url http://127.0.0.1:8470 [--out build/ux]
+
+Point --url only at an emulator started WITHOUT --hub: live hub traffic overwrites the fixtures.
+Exit status 1 if any critical check fails.
+
+Checks print PASS / FAIL; FAILs are UX findings, not crashes. Needs Pillow for the overlays.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import urllib.request
+
+from PIL import Image, ImageDraw, ImageFont
+
+W = H = 466
+PX_PER_MM = 12.84            # 466 px across a 36.3 mm active area (1.43" round AMOLED)
+MIN_TARGET_MM = 7.0          # Material / HIG comfortable minimum on a watch-sized screen
+FINGER_MM = 9.0
+SCREENS = ["HOME(v1)", "RETIRED1", "MUSIC", "MAC", "RETIRED4", "CREW", "CONTROLS", "TILES"]
+CTL = 6
+HOME = 3
+SW = {"right": (120, 233, 350, 233), "left": (350, 233, 120, 233), "up": (233, 350, 233, 120), "down": (233, 120, 233, 350)}
+
+
+class Emu:
+    def __init__(self, url, out):
+        self.url, self.out = url.rstrip("/"), out
+        self.results = {"checks": [], "steps": [], "tapmaps": {}, "targets": {}, "redraw": {}}
+
+    def _req(self, path, body=None):
+        data = body.encode() if isinstance(body, str) else body
+        req = urllib.request.Request(self.url + path, data=data, method="POST" if data is not None else "GET")
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read()
+            return raw if r.headers.get_content_type() == "image/png" else (json.loads(raw) if raw else None)
+
+    def cmd(self, c):
+        return self._req("/cmd", c)
+
+    def state(self):
+        return self.cmd("state")
+
+    def inject(self, msg):
+        self._req("/inject", json.dumps(msg))
+
+    def log_mark(self):
+        return self._req("/log?since=999999999")["next"]
+
+    def fx_since(self, mark):
+        return [l["line"][3:] for l in self._req(f"/log?since={mark}")["lines"] if l["line"].startswith("FX ")]
+
+    def fixture(self, name):
+        self._req("/fixture?name=" + name, "")
+
+    def shot(self, name, note=""):
+        png = self._req("/shot.png")
+        p = os.path.join(self.out, name + ".png")
+        open(p, "wb").write(png)
+        st = self.state()
+        self.results["steps"].append({"name": name, "note": note, "screen": SCREENS[st["screen"]], "state": st})
+        return p
+
+    def home(self):
+        if self.state()["popin"]:
+            self.cmd("tap 233 400")
+        self.cmd("goto %d" % HOME)
+        self.cmd("ff 50")
+
+    def check(self, name, ok, detail, severity="major"):
+        self.results["checks"].append({"name": name, "ok": bool(ok), "detail": detail, "severity": severity})
+        print(("PASS " if ok else "FAIL ") + name + " :: " + detail)
+
+
+def frame_image(emu):
+    import io
+    return Image.open(io.BytesIO(emu._req("/shot.png"))).convert("RGB")
+
+
+def draw_tapmap(emu, screen, tile, name, hold=70):
+    m = emu.cmd(f"tapmap {screen} 8 {tile} {hold}")
+    base = frame_image(emu)
+    none = f"screen={screen}" + (f",tile={tile}" if screen == 7 else "")
+    sigs = sorted({p["sig"] for p in m["points"]} - {none})
+    pal = [(255, 95, 95), (95, 212, 230), (255, 209, 102), (195, 166, 255), (126, 214, 154), (244, 114, 182),
+           (124, 196, 255), (255, 155, 106), (163, 230, 53), (251, 113, 133), (56, 189, 248), (232, 121, 249)]
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    counts = {}
+    for p in m["points"]:
+        if p["sig"] == none:
+            continue
+        i = sigs.index(p["sig"])
+        counts[p["sig"]] = counts.get(p["sig"], 0) + 1
+        d.rectangle((p["x"] - 4, p["y"] - 4, p["x"] + 3, p["y"] + 3), fill=pal[i % len(pal)] + (120,))
+    img = Image.alpha_composite(base.convert("RGBA"), ov).convert("RGB")
+    legend_h = 18 * (len(sigs) + 1) + 10
+    canvas = Image.new("RGB", (W + 360, max(H, legend_h)), (16, 16, 18))
+    canvas.paste(img, (0, 0))
+    cd = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 11)
+    except OSError:
+        font = ImageFont.load_default()
+    cd.text((W + 10, 6), f"{'Hold' if hold > 300 else 'Tap'} map: {SCREENS[screen]}{' tile %d' % tile if screen == 7 else ''} (8 px grid)", fill=(230, 230, 230), font=font)
+    for i, s in enumerate(sigs):
+        y = 26 + i * 18
+        cd.rectangle((W + 10, y, W + 20, y + 10), fill=pal[i % len(pal)])
+        label = s.replace("screen=", "-> ")
+        for k, nm in enumerate(SCREENS):
+            label = label.replace(f"-> {k}", "-> " + nm, 1) if label.startswith(f"-> {k}") else label
+        area = counts.get(s, 0) * 64 / (PX_PER_MM ** 2)
+        cd.text((W + 26, y - 2), f"{area:5.0f} mm2  {label[:52]}", fill=(220, 220, 220), font=font)
+    p = os.path.join(emu.out, name + ".png")
+    canvas.save(p)
+    total_active = sum(counts.values())
+    emu.results["tapmaps"][name] = {"screen": SCREENS[screen], "tile": tile, "regions": {s: counts.get(s, 0) for s in sigs},
+                                     "active_pts": total_active, "all_pts": len(m["points"])}
+    return m, sigs, counts
+
+
+def audit_targets(emu, name):
+    t = emu.cmd("targets")
+    small = []
+    for o in t:
+        w, h = o["x2"] - o["x1"] + 1, o["y2"] - o["y1"] + 1
+        if w <= 0 or h <= 0 or (w >= W - 2 and h >= H - 2):
+            continue  # full-screen canvases are covered by the tap map
+        mm = (w / PX_PER_MM, h / PX_PER_MM)
+        o["mm"] = [round(mm[0], 1), round(mm[1], 1)]
+        if min(mm) < MIN_TARGET_MM:
+            small.append(o)
+    emu.results["targets"][name] = {"all": t, "small": small}
+    return t, small
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", default="http://127.0.0.1:8470")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "..", "build", "ux"))
+    ap.add_argument("--spawn", action="store_true",
+                    help="start a private offline emulator (no hub: deterministic), run, stop it")
+    a = ap.parse_args()
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    proc = None
+    if a.spawn:
+        import subprocess
+        port = 8479
+        proc = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "live.py"),
+                                 "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        a.url = f"http://127.0.0.1:{port}"
+        for _ in range(600):  # first run builds LVGL (~1-2 min)
+            try:
+                urllib.request.urlopen(a.url + "/info", timeout=1)
+                break
+            except OSError:
+                if proc.poll() is not None:
+                    sys.exit("live.py exited: build failed? run it by hand to see why")
+                time.sleep(0.5)
+    try:
+        crit = run(a.url, out)
+    finally:
+        if proc:
+            proc.terminate()
+    sys.exit(1 if crit else 0)
+
+
+def run(url, out):
+    e = Emu(url, out)
+
+    # ---------- 0. baseline data: HomeBot mock + hub fixtures ----------
+    e.cmd("scenario home")
+    e.fixture("sys_ok")
+    e.fixture("agents")
+    e.fixture("tiles")
+    e.fixture("movie_stop")
+    e.home()
+    e.cmd("ff 600")
+    e.shot("00_home", "Boot / home: Mac + Stepped Chonk Cat")
+
+    # ---------- 1. navigation map from home ----------
+    nav = {}
+    for d, (x0, y0, x1, y1) in SW.items():
+        e.home()
+        e.cmd(f"swipe {x0} {y0} {x1} {y1}")
+        e.cmd("ff 400")
+        st = e.state()
+        nav[d] = SCREENS[st["screen"]]
+        e.shot(f"01_swipe_{d}", f"finger moves {d} from home -> {nav[d]}")
+    e.results["nav"] = nav
+    e.check("nav: every swipe from home opens a screen", all(v != "MAC" for v in nav.values()), json.dumps(nav), "info")
+    reach = set(nav.values()) | {"MAC"}
+    e.check("nav: swipe down from home opens the Home controls stack", nav.get("down") == "CONTROLS", json.dumps(nav), "critical")
+    bad = []
+    for r in (1, 4):  # retired scene dials: no way back in, not even from tools
+        e.home(); e.cmd(f"goto {r}"); e.cmd("ff 100")
+        if e.state()["screen"] == r:
+            bad.append(SCREENS[r])
+    e.check("nav: the retired scene screens can't open", not bad, f"opened: {bad}", "minor")
+
+    # ---------- 2. dwell: does a card stay while it is useful? ----------
+    def dwell(screen_name, open_dir, wait_ms, setup=None):
+        e.home()
+        if setup:
+            setup()
+        x0, y0, x1, y1 = SW[open_dir]
+        e.cmd(f"swipe {x0} {y0} {x1} {y1}")
+        e.cmd("ff 300")
+        s0 = SCREENS[e.state()["screen"]]
+        e.cmd(f"ff {wait_ms}")
+        s1 = SCREENS[e.state()["screen"]]
+        return s0, s1
+
+    s0, s1 = dwell("MUSIC", "right", 30000)
+    e.shot("02_music_after_30s", f"opened {s0}, Spotify playing, no touch for 30 s -> {s1}")
+    e.check("dwell: Music stays while Spotify is playing (30 s)", s1 == "MUSIC",
+            f"opened {s0}, after 30 s idle the board shows {s1}", "critical")
+    s0, s1 = dwell("CREW", "up", 30000, lambda: e.fixture("agents"))
+    e.check("dwell: Crew stays while an agent is waiting for input (30 s)", s1 == "CREW",
+            f"opened {s0}, after 30 s idle -> {s1}", "major")
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["left"])
+    e.cmd("swipe %d %d %d %d" % SW["left"])  # tile 2 (pulse)
+    e.cmd("ff 300")
+    t0 = e.state()
+    e.cmd("ff 30000")
+    t1 = e.state()
+    e.check("dwell: a tile the user paged to stays (30 s)", t1["screen"] == 7 and t1["tile"] == t0["tile"],
+            f"tile {t0['tile']} on {SCREENS[t0['screen']]} -> after 30 s {SCREENS[t1['screen']]} tile {t1['tile']}", "major")
+    # timing: when does a static card go home? (Home controls: nothing live on it)
+    def time_to_home(open_dir, limit_ms, step=500):
+        e.home()
+        e.cmd("swipe %d %d %d %d" % SW[open_dir])
+        e.cmd("ff 200")
+        t = 0
+        while t < limit_ms and e.state()["screen"] != HOME:
+            e.cmd(f"ff {step}")
+            t += step
+        return t + 200 if t < limit_ms else None
+    t = time_to_home("down", 180000)
+    e.results["auto_return_static_ms"] = t
+    e.check("dwell: a static card (Home controls) goes home after ~60 s, not 12 s", t is not None and 50000 <= t <= 75000,
+            f"Home controls returned home after {t / 1000:.1f} s idle" if t else "never returned home within 180 s", "major")
+    # a live card (Music while playing) stays long, but the burn-in cap still sends it home
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["right"])
+    e.cmd("ff 540000")
+    s9 = SCREENS[e.state()["screen"]]
+    t = 0
+    while t < 120000 and e.state()["screen"] != HOME:
+        e.cmd("ff 5000")
+        t += 5000
+    e.results["auto_return_live_ms"] = 540000 + t if t < 120000 else None
+    e.check("dwell: Music while playing is still up at 9 min", s9 == "MUSIC", f"after 9 min idle: {s9}", "major")
+    e.check("dwell: ...and goes home by ~10 min (AMOLED burn-in cap)", t < 120000,
+            f"home after {(540000 + t) / 60000:.1f} min" if t < 120000 else "still up after 11 min", "minor")
+
+    # ---------- 3. accidental exits / gestures inside cards ----------
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["right"])  # Music
+    e.cmd("ff 300")
+    e.shot("03_music", "Music card")
+    # a vertical scroll-like drag in the middle of Music
+    e.cmd("swipe 233 290 233 235 200")
+    e.cmd("ff 300")
+    s = SCREENS[e.state()["screen"]]
+    e.check("gesture: a short (55 px / 4 mm) drag on Music doesn't leave it", s == "MUSIC", f"55 px drag up in the centre -> {s}", "major")
+    e.cmd("swipe 233 330 233 150 200")
+    e.cmd("ff 300")
+    s = SCREENS[e.state()["screen"]]
+    e.check("gesture: a deliberate swipe (180 px) still leaves Music", s == "MAC", f"180 px swipe up -> {s}", "major")
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["right"])
+    e.cmd("ff 300")
+    e.cmd("swipe 233 300 233 200 200")
+    e.cmd("ff 300")
+    s = SCREENS[e.state()["screen"]]
+    e.check("gesture (design choice): a 100 px / 7.8 mm drag counts as a deliberate exit", True,
+            f"100 px drag up on Music -> {s} (exit threshold is 72 px)", "info")
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["right"])
+    e.cmd("ff 300")
+    # a volume drag that starts a little off the ring (r=150, inside DIAL_TOUCH_R=168)
+    a0, a1 = math.radians(300), math.radians(340)
+    e.cmd(f"swipe {int(233 + 150 * math.sin(a0))} {int(233 - 150 * math.cos(a0))} {int(233 + 150 * math.sin(a1))} {int(233 - 150 * math.cos(a1))} 300")
+    e.cmd("ff 300")
+    s = SCREENS[e.state()["screen"]]
+    e.check("gesture: a near-miss volume drag doesn't leave Music", s == "MUSIC", f"drag along r=150 px (just inside the ring) -> {s}", "major")
+
+    # 12-40 px dead zone on home: neither tap nor swipe
+    e.home()
+    e.cmd("down 233 233")
+    e.cmd("ff 60")
+    e.cmd("move 258 233")
+    e.cmd("ff 60")
+    e.cmd("up")
+    e.cmd("ff 400")
+    st = e.state()
+    e.results["deadzone"] = SCREENS[st["screen"]]
+    e.check("gesture: a 25 px wobble on home still counts as a tap", True,
+            f"25 px move on home -> {SCREENS[st['screen']]} (informational: LVGL click vs. swipe threshold)", "info")
+
+    # ---------- 4. tiles carousel ----------
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["left"])
+    e.cmd("ff 300")
+    for i in range(6):
+        st = e.state()
+        e.shot(f"04_tile_{st['tile']}", f"tile {st['tile'] + 1}/{st['tiles']}")
+        e.cmd("swipe %d %d %d %d" % SW["left"])
+        e.cmd("ff 300")
+    st = e.state()
+    e.check("tiles: swiping past the last tile stays on the store card", st["screen"] == 7, f"-> {SCREENS[st['screen']]} tile {st['tile']}", "minor")
+    e.cmd("swipe %d %d %d %d" % SW["up"])
+    e.cmd("ff 300")
+    st = e.state()
+    e.check("tiles: a vertical swipe on a tile exits to home (consistent with other cards)", st["screen"] == HOME, SCREENS[st["screen"]], "info")
+
+    # ---------- 5. pop-ins ----------
+    e.home()
+    e.fixture("popin_waiting")
+    e.cmd("ff 400")
+    e.shot("05_popin", "agent_waiting pop-in over home")
+    st = e.state()
+    e.check("popin: shows on agent_waiting", st["popin"], str(st["popin"]), "major")
+    e.cmd("tap 233 380")
+    e.cmd("ff 400")
+    st = e.state()
+    e.check("popin: tapping it opens its target (Crew)", st["screen"] == 5 and not st["popin"],
+            f"after tap: screen {SCREENS[st['screen']]}, popin {st['popin']}", "major")
+    e.home()
+    e.fixture("popin_waiting")
+    e.cmd("ff 400")
+    t = 0
+    while t < 60000 and e.state()["popin"]:
+        e.cmd("ff 500")
+        t += 500
+    e.results["popin_visible_ms"] = t
+    e.check("popin: an agent waiting for input stays up long enough to notice (>= 30 s)", t >= 30000,
+            f"pop-in hid itself after ~{t / 1000:.1f} s", "major")
+    # popin over a card: does it block its controls?
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["down"])  # Home controls
+    e.cmd("ff 300")
+    e.fixture("popin_build_fail")
+    e.cmd("ff 300")
+    e.shot("05_popin_over_controls", "pop-in over a Home controls card")
+
+    # ---------- 6. movie mode round-trip ----------
+    e.home()
+    e.fixture("movie_play")
+    e.cmd("ff 800")
+    e.shot("06_movie", "movie mode")
+    e.fixture("movie_stop")
+    e.cmd("ff 1200")
+    st = e.state()
+    e.shot("06_after_movie", f"after the film ends -> {SCREENS[st['screen']]}")
+    e.check("movie: after the film ends the board returns to the normal home (MAC)", st["screen"] == HOME,
+            f"-> {SCREENS[st['screen']]}", "critical")
+    after = st["screen"]
+    if after != HOME:
+        e.cmd("ff 30000")
+        st2 = e.state()
+        e.check("movie: the leftover screen times out to home", st2["screen"] == HOME, f"after 30 s more: {SCREENS[st2['screen']]}", "major")
+        e.cmd("swipe %d %d %d %d" % SW["up"])
+        e.cmd("ff 300")
+        e.shot("06_after_movie_swipe_up", f"swipe up on {SCREENS[after]} -> {SCREENS[e.state()['screen']]}")
+        e.results["after_movie_swipe_up"] = SCREENS[e.state()["screen"]]
+
+    # ---------- 7. tap maps + target audits for every card ----------
+    e.fixture("movie_stop")
+    e.home()
+    e.cmd(f"goto {CTL}"); e.cmd("ff 100")
+    ncards = e.state()["cards"]
+    plan = [(HOME, -1, "07_tapmap_mac"), (2, -1, "07_tapmap_music"), (5, -1, "07_tapmap_crew"),
+            (CTL, 0, "07_tapmap_ctl_light"), (CTL, ncards - 2, "07_tapmap_ctl_plugs"), (CTL, ncards - 1, "07_tapmap_ctl_air"),
+            (7, 0, "07_tapmap_tile_room"), (7, 3, "07_tapmap_tile_macros"), (7, 4, "07_tapmap_tile_store")]
+    for scr, tile, name in plan:
+        e.cmd("ff 50")
+        m, sigs, counts = draw_tapmap(e, scr, tile, name)
+        e.cmd(f"goto {scr}")
+        if tile >= 0:
+            e.cmd(f"tile {tile}")
+        e.cmd("ff 300")
+        t, small = audit_targets(e, name.replace("tapmap", "targets"))
+        destructive = {s: n for s, n in counts.items() if "'run'" in s or "'light'" in s or "'power'" in s or "tile_action" in s
+                       or "fan_mode" in s}
+        cover = sum(destructive.values()) / max(1, len(m["points"]))
+        if destructive:
+            e.check(f"tap map {name}: a tap that changes the house needs a deliberate target",
+                    cover < 0.25, f"{cover:.0%} of the screen fires a command ({len(destructive)} kinds): "
+                    + "; ".join(sorted({s.split(';', 1)[1][:70] for s in destructive})), "critical" if cover > 0.5 else "major")
+        for o in small:
+            e.check(f"targets {name}: '{o['label'] or 'unlabelled'}' >= {MIN_TARGET_MM} mm", False,
+                    f"{o['mm'][0]} x {o['mm'][1]} mm at ({o['x1']},{o['y1']})", "major")
+
+    # ---------- 7b. hold-to-confirm on plugs / macros ----------
+    def hold_test(screen, tile, x, y, hold, slide=0):
+        e.home()
+        e.cmd(f"goto {screen}")
+        if tile >= 0:
+            e.cmd(f"tile {tile}")
+        e.cmd("ff 300")
+        mark = e.log_mark()
+        if slide:
+            e.cmd(f"down {x} {y}")
+            e.cmd("ff 200")
+            e.cmd(f"move {x + slide} {y}")
+            e.cmd("ff 700")
+            e.cmd("up")
+        else:
+            e.cmd(f"tap {x} {y} {hold}")
+        e.cmd("ff 300")
+        time.sleep(0.3)
+        return [f for f in e.fx_since(mark) if '"seen"' not in f]
+    plugs = ncards - 2
+    PLUG_Y = 233 - 80  # first plug row
+    fx = hold_test(CTL, plugs, 233, PLUG_Y, 70)
+    e.check("hold: a quick tap on a plug row does nothing", not fx, f"FX: {fx}", "critical")
+    fx = hold_test(CTL, plugs, 233, PLUG_Y, 750)
+    e.check("hold: holding a plug row 750 ms switches it", any("'power'" in f or '"power"' in f for f in fx), f"FX: {fx[:2]}", "critical")
+    fx = hold_test(CTL, plugs, 233, PLUG_Y, 0, slide=60)
+    e.check("hold: holding then sliding away cancels", not fx, f"FX: {fx}", "major")
+    fx = hold_test(CTL, plugs, 233, PLUG_Y, 0, slide=20)
+    e.check("hold: a small wobble (20 px) during the hold still confirms", any('"power"' in f for f in fx), f"FX: {fx}", "minor")
+    fx = hold_test(7, 3, 233, 89, 70)
+    e.check("hold: a quick tap on LOCK (macros tile) does nothing", not fx, f"FX: {fx}", "critical")
+    fx = hold_test(7, 3, 233, 89, 750)
+    e.check("hold: holding LOCK 750 ms sends the macro", any("tile_action" in f for f in fx), f"FX: {fx}", "critical")
+    e.home(); e.cmd(f"goto {CTL}"); e.cmd(f"tile {plugs}"); e.cmd("ff 300")
+    e.cmd(f"down 233 {PLUG_Y}"); e.cmd("ff 350")
+    e.shot("07b_hold_ring", "holding a plug row: the confirm ring fills in the centre")
+    e.cmd("up"); e.cmd("ff 300")
+
+    # ---------- 8. Home controls stack: paging + direct device control ----------
+    e.home()
+    e.cmd("swipe %d %d %d %d" % SW["down"]); e.cmd("ff 400")
+    st = e.state()
+    e.check("controls: opening the stack lands on the first card (a light)", st["screen"] == CTL and st["card"] == 0,
+            f"screen {SCREENS[st['screen']]} card {st['card']}/{st['cards']}", "major")
+    seen = [st["card"]]
+    for i in range(st["cards"] + 1):  # finger down = next card up the stack; one extra at the end
+        e.cmd("swipe %d %d %d %d" % SW["down"]); e.cmd("ff 400")
+        st = e.state(); seen.append(st["card"] if st["screen"] == CTL else -1)
+        if i < 3:
+            e.shot(f"08_controls_card{st['card']}", f"Home controls card {st['card'] + 1} of {st['cards']}")
+    e.check("controls: swiping down pages through every card and stops at the last", seen[-1] == st["cards"] - 1
+            and sorted(set(seen)) == list(range(st["cards"])), f"cards seen: {seen}", "major")
+    for _ in range(st["cards"] - 1):
+        e.cmd("swipe %d %d %d %d" % SW["up"]); e.cmd("ff 400")
+    st = e.state()
+    e.check("controls: swiping up walks back to the first card", st["screen"] == CTL and st["card"] == 0, f"card {st['card']}", "major")
+    e.cmd("swipe %d %d %d %d" % SW["up"]); e.cmd("ff 400")
+    e.check("controls: swiping up on the first card goes home", e.state()["screen"] == HOME, SCREENS[e.state()["screen"]], "major")
+    # light card: bulb tap toggles, ring drag dims, a tap in the middle does nothing
+    def ctl_fx(card, *cmds):
+        e.cmd("scenario home")  # fresh device state: an earlier test may have switched the light off
+        e.cmd("ff 8000")  # ...and let any optimistic (pending) value from earlier taps settle
+        e.home(); e.cmd(f"goto {CTL}"); e.cmd(f"tile {card}"); e.cmd("ff 300")
+        mark = e.log_mark()
+        for c in cmds:
+            e.cmd(c)
+        e.cmd("ff 400"); time.sleep(0.3)
+        return [f for f in e.fx_since(mark) if '"seen"' not in f]
+    def ring(pct):
+        a = math.radians(210 + pct * 3)
+        return int(233 + 205 * math.sin(a)), int(233 - 205 * math.cos(a))
+    p0, p1, p2 = ring(72), ring(55), ring(40)
+    fx = ctl_fx(0, f"down {p0[0]} {p0[1]}", "ff 80", f"move {p1[0]} {p1[1]}", "ff 80", f"move {p2[0]} {p2[1]}", "ff 80", "up")
+    e.check("controls: dragging the ring dims the light (one command on release)",
+            sum('"light"' in f for f in fx) == 1 and e.state()["screen"] == CTL, f"FX: {fx}", "critical")
+    fx = ctl_fx(0, "tap 233 305")
+    e.check("controls: tapping the bulb switches the light", any('"power"' in f for f in fx), f"FX: {fx}", "critical")
+    fx = ctl_fx(0, "tap 233 200")
+    e.check("controls: a tap on the number does nothing", not fx, f"FX: {fx}", "major")
+    fx = ctl_fx(ncards - 1, "tap 233 361")
+    e.check("controls: tapping the purifier pill cycles its mode", any("fan_mode" in f for f in fx), f"FX: {fx}", "major")
+
+    # ---------- 8b. album-art theme on Music ----------
+    def play_px():
+        img = frame_image(e)
+        return img.getpixel((233, 233 + 38 - 30))  # inside the play button, above the icon
+    e.home(); e.cmd("goto 2"); e.cmd("ff 300")
+    before = play_px()
+    e.fixture("theme_warm"); e.cmd("ff 300"); time.sleep(0.2)
+    warm = play_px()
+    e.shot("08b_music_theme_warm", "Music themed from a warm album cover (accent #ff5a4d)")
+    e.fixture("theme_reset"); e.cmd("ff 300"); time.sleep(0.2)
+    after = play_px()
+    e.check("theme: an album-art accent recolours the Music card", warm[0] > 200 and warm[2] < 120 and warm != before,
+            f"play button {before} -> {warm}", "major")
+    e.check("theme: a null accent puts the default back", after == before, f"after reset {after} (default {before})", "minor")
+
+    # ---------- 9. redraw cost per screen (proxy for frame time on the board) ----------
+    for scr in (HOME, 2, 5, CTL, 7):
+        e.cmd(f"goto {scr}")
+        e.cmd("ff 500")
+        e.state()
+        time.sleep(2.0)
+        st = e.state()
+        e.results["redraw"][SCREENS[scr]] = {"px_per_s": st["px_per_s"], "flushes_per_s": st["flushes_per_s"]}
+        full = st["px_per_s"] / (W * H)
+        e.check(f"perf {SCREENS[scr]}: idle redraw < 2 full frames/s", full < 2.0,
+                f"{st['px_per_s'] / 1000:.0f} kpx/s = {full:.1f} full screens/s ({st['flushes_per_s']} flushes/s)", "minor")
+    e.home()
+
+    json.dump(e.results, open(os.path.join(out, "results.json"), "w"), indent=1)
+    fails = [c for c in e.results["checks"] if not c["ok"]]
+    with open(os.path.join(out, "report.md"), "w") as f:
+        f.write("# HomeBot Bot UX run\n\n")
+        for sev in ("critical", "major", "minor", "info"):
+            for c in [c for c in fails if c["severity"] == sev]:
+                f.write(f"- **{sev}** {c['name']}: {c['detail']}\n")
+        f.write("\n## Steps\n\n")
+        for s in e.results["steps"]:
+            f.write(f"- `{s['name']}.png` [{s['screen']}] {s['note']}\n")
+    print(f"\n{len(fails)} findings / {len(e.results['checks'])} checks -> {out}/report.md")
+    return [c for c in fails if c["severity"] == "critical"]
+
+
+if __name__ == "__main__":
+    main()

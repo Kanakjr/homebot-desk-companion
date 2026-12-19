@@ -7,8 +7,8 @@
 //             On an overlay any swipe goes back to Pumpkin, and so does 12 s without a touch.
 //             Tapping a collar arc opens its overlay too.
 //   tap       pet Pumpkin.
-//   hold      the scene wheel: slide to Movie, Chill, Focus, Sleep or All off, let go to run it
-//             (let go in the middle to cancel).
+//   (v2: the scene wheel, Room card and action wheel are gone: the Home controls stack, swipe
+//   down from home, drives each light / plug / the purifier directly.)
 //
 // Gestures are read in one place: a wrapper around the touch driver's read callback sees every
 // sample before LVGL does, so a swipe that starts on a button never turns into a click
@@ -24,6 +24,7 @@
 #include "companion.h"
 #include "ctx_types.h"
 #include "chonk_popin.h"
+#include "hold_confirm.h"
 #include "pixel_ui.h"
 #include "watch_screens.h"
 #include <ctype.h>
@@ -62,7 +63,7 @@
 #define C_GREEN    lv_color_hex(0x7ED69A)   // Mac healthy
 #define C_RED      lv_color_hex(0xFF5F5F)   // Mac hot, errors
 #define C_PALE     lv_color_hex(0xFFF1C2)   // new event
-#define C_ORANGE   lv_color_hex(0xF2994A)   // Pumpkin: scene wheel
+#define C_ORANGE   lv_color_hex(0xF2994A)   // Pumpkin
 #define C_AIR      lv_color_hex(0x5EEAD4)
 #define C_CPU      lv_color_hex(0xFF9B6A)
 #define C_RAM      lv_color_hex(0xFFD166)
@@ -83,13 +84,17 @@
 #define CY 233
 #define CAT_DY 23                 // Pumpkin's 364 px box sits at x 51, y 74: a rim band stays free
 #define SETTLE_MS 3000            // ignore polled state this long after a command succeeds
-#define OVERLAY_RETURN_MS 12000   // an overlay goes back to Pumpkin after this long without a touch
+// How long a card stays up without a touch: see overlay_dwell_ms() (HB_FACE_RETURN_MS for static
+// cards, HB_LIVE_RETURN_MS while Music plays or an agent is busy). Was a flat 12 s, which yanked the
+// user off Music mid-song.
+#define LEGACY_HOME_RETURN_MS 3000  // the v1 Pumpkin home only shows during/after movie mode
 // Overlays switch in one frame. A fade (style opacity over the whole screen) measured ~100 ms
 // per frame on the board, i.e. 2-3 choppy frames, slower than just showing the screen (~50 ms).
 #define OVERLAY_ANIM 0
-#define SWIPE_PX 40
+#define SWIPE_PX 40               // past this a touch is a swipe (it never becomes a click)
+#define SWIPE_EXIT_PX 72          // ...but leaving a card needs a deliberate swipe (~5.6 mm), not a wobble
+#define ACTION_DEAD_R 120         // full-screen action dials ignore taps inside this radius (the info centre)
 #define TAP_SLOP_PX 12
-#define HOLD_MS 480               // press and hold Pumpkin this long for the scene wheel
 #define DIAL_TOUCH_R 168          // on the dials, a touch this far out drags the ring
 #define NIGHT_START 23
 #define NIGHT_END 6
@@ -140,7 +145,7 @@ static void md_apply_pending();
 static HbSnapshot s_server;  // last state from HomeBot
 static HbSnapshot s_view;    // what the UI shows (server + pending overrides)
 static Pending s_pend[HB_MAX_ENTITIES];
-static MacStats s_mac = {-1, -1, -1, -1};
+static MacStats s_mac = {-1, -1, -1, -1, -1};  // bright -1: DEFAULT_BRIGHT until the hub reports one
 static uint8_t s_mac_hot_n;  // consecutive hot samples
 
 static bool pend_active(const Pending &p) {
@@ -653,23 +658,82 @@ static lv_obj_t *mk_overlay(lv_obj_t *scr) {
 }
 
 // ======================================================================
-// Lights & air
+// Home controls (SWIPE DOWN from home): a vertical stack of cards built from the HomeBot entities,
+// the things you act on first: one card per light, then plugs, then air. Inside the stack, swipe
+// down for the next card and up for the previous one (up on the first card goes home). No scenes:
+// every card drives one device directly.
+//   light card   drag the ring for brightness, tap the bulb to switch it on / off
+//   plugs cards  3 switches each; press and hold a row to switch it (plugs power real things)
+//   air card     PM2.5, temperature, humidity; tap the mode pill to cycle the purifier
 // ======================================================================
 
+enum CtlKind : uint8_t { CTL_LIGHT, CTL_PLUGS, CTL_AIR };
+#define CTL_MAX (HB_MAX_ENTITIES + 2)
+#define PLUG_ROWS 3  // 7 mm rows: three fit the round screen under the title
+static struct { CtlKind kind; char id[48]; uint8_t off; } s_ctl[CTL_MAX];
+static int s_ctl_n, s_ctl_page;
+static lv_obj_t *ctl_light, *ctl_plugs, *ctl_air, *ctl_title, *ctl_kind, *ctl_dots, *ctl_empty;
 static Dial lt_dial;
-static lv_obj_t *lt_chips, *lt_bulb, *lt_bulb_icon, *lt_air, *lt_air_text, *lt_hint;
+static lv_obj_t *lt_bulb, *lt_bulb_icon;
 static BigNum lt_num;
 static char lt_sel[48] = "";
-static char lt_chip_ids[HB_MAX_ENTITIES][48];
-static int lt_chip_count = -1;
+static lv_obj_t *pl_row[PLUG_ROWS], *pl_name[PLUG_ROWS], *pl_state[PLUG_ROWS];
+static char pl_id[PLUG_ROWS][48];
+static lv_obj_t *air_pm, *air_word, *air_env, *air_mode, *air_mode_text;
+static const char *FAN_MODES[] = {"auto", "silent", "favorite"};
+
+static void render_controls();
+
+static HbEntity *entity_by_id(const char *id) {
+  for (int i = 0; i < s_view.entity_count; i++)
+    if (!strcmp(s_view.entities[i].id, id)) return &s_view.entities[i];
+  return nullptr;
+}
 
 static HbEntity *current_light() {
-  for (int i = 0; i < s_view.entity_count; i++)
-    if (s_view.entities[i].kind == EntityKind::Light && !strcmp(s_view.entities[i].id, lt_sel))
-      return &s_view.entities[i];
-  HbEntity *first = light_at(0);
-  if (first) strlcpy(lt_sel, first->id, sizeof lt_sel);
-  return first;
+  if (s_ctl_page < s_ctl_n && s_ctl[s_ctl_page].kind == CTL_LIGHT) return entity_by_id(s_ctl[s_ctl_page].id);
+  return nullptr;
+}
+
+static bool ctl_on_light() { return s_ctl_page < s_ctl_n && s_ctl[s_ctl_page].kind == CTL_LIGHT; }
+
+// Cards from the snapshot: lights first (most used), then plugs, then air.
+static void ctl_rebuild_pages() {
+  char keep[48] = "";
+  if (s_ctl_page < s_ctl_n) strlcpy(keep, s_ctl[s_ctl_page].id, sizeof keep);
+  const CtlKind keep_kind = s_ctl_page < s_ctl_n ? s_ctl[s_ctl_page].kind : CTL_LIGHT;
+  s_ctl_n = 0;
+  int plugs = 0;
+  for (int i = 0; i < s_view.entity_count && s_ctl_n < CTL_MAX - 1; i++) {
+    const HbEntity &e = s_view.entities[i];
+    if (e.kind == EntityKind::Light) {
+      s_ctl[s_ctl_n].kind = CTL_LIGHT, s_ctl[s_ctl_n].off = 0;
+      strlcpy(s_ctl[s_ctl_n].id, e.id, sizeof s_ctl[0].id);
+      s_ctl_n++;
+    } else if (e.kind == EntityKind::Switch) {
+      plugs++;
+    }
+  }
+  for (int o = 0; o < plugs && s_ctl_n < CTL_MAX - 1; o += PLUG_ROWS) {
+    s_ctl[s_ctl_n].kind = CTL_PLUGS, s_ctl[s_ctl_n].off = o;
+    snprintf(s_ctl[s_ctl_n].id, sizeof s_ctl[0].id, "plugs%d", o);
+    s_ctl_n++;
+  }
+  if (s_ctl_n < CTL_MAX && (purifier() || s_view.pm25 >= 0 || !isnan(s_view.temperature)))
+    s_ctl[s_ctl_n].kind = CTL_AIR, s_ctl[s_ctl_n].off = 0, strlcpy(s_ctl[s_ctl_n].id, "air", sizeof s_ctl[0].id), s_ctl_n++;
+  // stay on the same card when the list changes under the finger (a light appears, a plug goes)
+  for (int i = 0; i < s_ctl_n; i++)
+    if (s_ctl[i].kind == keep_kind && !strcmp(s_ctl[i].id, keep)) s_ctl_page = i;
+  if (s_ctl_page >= s_ctl_n) s_ctl_page = s_ctl_n ? s_ctl_n - 1 : 0;
+}
+
+static void ctl_dots_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_area_t a;
+  lv_obj_get_coords(lv_event_get_target(e), &a);
+  const float cx = (a.x1 + a.x2) / 2.0f, y0 = (a.y1 + a.y2) / 2.0f - (s_ctl_n - 1) * 7.0f;
+  for (int i = 0; i < s_ctl_n; i++)
+    fast_ring_disc(ctx, cx, y0 + i * 14, i == s_ctl_page ? 4.5f : 3.0f, i == s_ctl_page ? C_TEXT : C_DIM, LV_OPA_COVER);
 }
 
 static void lt_show_value(int pct, bool on) {
@@ -677,73 +741,6 @@ static void lt_show_value(int pct, bool on) {
   else bignum_word(lt_num, "Off", C_MUTED);
   lv_obj_set_style_bg_color(lt_bulb, on ? C_AMBER : C_CARD, 0);
   lv_obj_set_style_text_color(lt_bulb_icon, on ? C_INK : C_MUTED, 0);
-}
-
-static void render_lights();
-
-static void lt_chip_cb(lv_event_t *e) {
-  int i = (int)(intptr_t)lv_event_get_user_data(e);
-  if (i < lt_chip_count) strlcpy(lt_sel, lt_chip_ids[i], sizeof lt_sel);
-  render_lights();
-}
-
-static void lt_rebuild_chips() {
-  lv_obj_clean(lt_chips);
-  lt_chip_count = 0;
-  for (int i = 0; i < s_view.entity_count && lt_chip_count < 4; i++) {
-    const HbEntity &e = s_view.entities[i];
-    if (e.kind != EntityKind::Light) continue;
-    strlcpy(lt_chip_ids[lt_chip_count], e.id, sizeof lt_chip_ids[0]);
-    lv_obj_t *t;
-    lv_obj_t *c = mk_chip(lt_chips, nullptr, C_AMBER, e.name, &t, lt_chip_cb, (void *)(intptr_t)lt_chip_count);
-    lv_obj_set_style_max_width(t, 104, 0);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    (void)c;
-    lt_chip_count++;
-  }
-}
-
-static bool lt_chips_changed() {
-  int n = 0;
-  for (int i = 0; i < s_view.entity_count; i++) {
-    const HbEntity &e = s_view.entities[i];
-    if (e.kind != EntityKind::Light) continue;
-    if (n >= 4) break;
-    if (n >= lt_chip_count || strcmp(lt_chip_ids[n], e.id)) return true;
-    n++;
-  }
-  return n != lt_chip_count;
-}
-
-static void render_lights() {
-  if (lt_chips_changed()) lt_rebuild_chips();
-  HbEntity *l = current_light();
-  for (int i = 0; i < lt_chip_count; i++) {
-    lv_obj_t *c = lv_obj_get_child(lt_chips, i);
-    const bool sel = l && !strcmp(lt_chip_ids[i], l->id);
-    lv_obj_set_style_bg_color(c, sel ? C_AMBER : C_CARD, 0);
-    lv_obj_set_style_border_width(c, sel ? 0 : 1, 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(c, 0), sel ? C_INK : C_TEXT, 0);
-  }
-  if (!l) {
-    bignum_word(lt_num, "No lights", C_MUTED);
-    dial_set(lt_dial, 0, false);
-  } else if (!lt_dial.dragging) {
-    const int pct = pct_of(*l);
-    dial_set(lt_dial, pct, l->on);
-    lt_show_value(pct, l->on);
-  }
-  HbEntity *f = purifier();
-  if (!f) {
-    lv_obj_add_flag(lt_air, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_clear_flag(lt_air, LV_OBJ_FLAG_HIDDEN);
-    char mode[12], pm[12] = "";
-    strlcpy(mode, f->mode[0] ? f->mode : "auto", sizeof mode);
-    mode[0] = toupper(mode[0]);
-    if (s_view.pm25 >= 0) snprintf(pm, sizeof pm, " %d", s_view.pm25);
-    lv_label_set_text_fmt(lt_air_text, "Air%s \xC2\xB7 %s", pm, f->on ? mode : "Off");
-  }
 }
 
 static void lt_dial_cb(int v, bool done) {
@@ -759,9 +756,25 @@ static void lt_bulb_cb(lv_event_t *) {
   if (l) command_power(*l, !l->on);
 }
 
-static const char *FAN_MODES[] = {"auto", "silent", "favorite"};
+static HbEntity *plug_at(int row) { return pl_id[row][0] ? entity_by_id(pl_id[row]) : nullptr; }
+static void pl_fire(int row) {
+  HbEntity *e = plug_at(row);
+  if (e) command_power(*e, !e->on);
+}
+static void pl_event_cb(lv_event_t *e) {
+  const int row = (int)(intptr_t)lv_event_get_user_data(e);
+  if (lv_event_get_code(e) != LV_EVENT_PRESSED) return hold_confirm_event(e);
+  HbEntity *p = plug_at(row);
+  if (!p) return;
+  lv_point_t pt;
+  lv_indev_get_point(lv_indev_get_act(), &pt);
+  char label[24];  // "DESK OFF": which plug, and what will happen
+  snprintf(label, sizeof label, "%.18s %s", p->name, p->on ? "OFF" : "ON");
+  for (char *c = label; *c; c++) *c = toupper(*c);
+  hold_confirm_press(pt, p->on ? 0xD8D2CC : 0xFFB547, label, pl_fire, row);  // off: light grey, on: amber
+}
 
-static void lt_air_cb(lv_event_t *) {
+static void air_mode_cb(lv_event_t *) {
   HbEntity *f = purifier();
   if (!f) return;
   int next = 0;
@@ -771,18 +784,173 @@ static void lt_air_cb(lv_event_t *) {
   command_mode(*f, FAN_MODES[next]);
 }
 
-static void build_lights(lv_obj_t *t) {
-  dial_build(lt_dial, t, C_AMBER, lt_dial_cb);
-  lt_chips = mk_row(t, 8);
-  lv_obj_align(lt_chips, LV_ALIGN_CENTER, 0, -108);
-  lt_num = mk_bignum(t, C_TEXT, -32);
-  lt_bulb = mk_round_btn(t, 64, C_CARD, ICON_LIGHTBULB, I_M, C_MUTED, 0, 58, lt_bulb_cb);
+static void render_controls() {
+  if (!ctl_light) return;
+  ctl_rebuild_pages();
+  lv_obj_add_flag(ctl_light, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(ctl_plugs, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(ctl_air, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_invalidate(ctl_dots);
+  if (!s_ctl_n) {
+    lv_obj_clear_flag(ctl_empty, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(ctl_title, "");
+    lv_label_set_text(ctl_kind, "");
+    return;
+  }
+  lv_obj_add_flag(ctl_empty, LV_OBJ_FLAG_HIDDEN);
+  switch (s_ctl[s_ctl_page].kind) {
+    case CTL_LIGHT: {
+      HbEntity *l = current_light();
+      lv_obj_clear_flag(ctl_light, LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(ctl_title, l ? l->name : "");
+      lv_label_set_text(ctl_kind, "LIGHT");
+      lv_obj_set_style_text_color(ctl_kind, C_AMBER, 0);
+      if (l && !lt_dial.dragging) {
+        const int pct = pct_of(*l);
+        dial_set(lt_dial, pct, l->on);
+        lt_show_value(pct, l->on);
+      }
+      break;
+    }
+    case CTL_PLUGS: {
+      lv_obj_clear_flag(ctl_plugs, LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(ctl_title, "Plugs");
+      lv_label_set_text(ctl_kind, "HOLD TO SWITCH");
+      lv_obj_set_style_text_color(ctl_kind, C_MUTED, 0);
+      int row = 0, skip = s_ctl[s_ctl_page].off;
+      for (int i = 0; i < s_view.entity_count && row < PLUG_ROWS; i++) {
+        const HbEntity &e = s_view.entities[i];
+        if (e.kind != EntityKind::Switch || skip-- > 0) continue;
+        strlcpy(pl_id[row], e.id, sizeof pl_id[0]);
+        lv_label_set_text(pl_name[row], e.name);
+        char st[16];
+        if (e.on && !isnan(e.power)) snprintf(st, sizeof st, "%.0f W", e.power);
+        else snprintf(st, sizeof st, "%s", e.on ? "On" : "Off");
+        lv_label_set_text(pl_state[row], st);
+        lv_obj_set_style_text_color(pl_state[row], e.on ? C_AMBER : C_MUTED, 0);
+        lv_obj_set_style_border_color(pl_row[row], e.on ? C_AMBER : C_CARD_HI, 0);
+        lv_obj_clear_flag(pl_row[row], LV_OBJ_FLAG_HIDDEN);
+        row++;
+      }
+      for (; row < PLUG_ROWS; row++) pl_id[row][0] = 0, lv_obj_add_flag(pl_row[row], LV_OBJ_FLAG_HIDDEN);
+      break;
+    }
+    case CTL_AIR: {
+      lv_obj_clear_flag(ctl_air, LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(ctl_title, "Air");
+      lv_label_set_text(ctl_kind, "ROOM");
+      lv_obj_set_style_text_color(ctl_kind, C_AIR, 0);
+      char b[40];
+      if (s_view.pm25 >= 0) snprintf(b, sizeof b, "%d", s_view.pm25);
+      else snprintf(b, sizeof b, "--");
+      lv_label_set_text(air_pm, b);
+      const int pm = s_view.pm25;
+      lv_label_set_text(air_word, pm < 0 ? "PM2.5" : pm <= 12 ? "PM2.5 \xC2\xB7 GOOD" : pm <= 35 ? "PM2.5 \xC2\xB7 OK" : "PM2.5 \xC2\xB7 POOR");
+      lv_obj_set_style_text_color(air_pm, pm < 0 ? C_MUTED : pm <= 12 ? C_GREEN : pm <= 35 ? C_RAM : C_RED, 0);
+      if (!isnan(s_view.temperature) && !isnan(s_view.humidity))
+        snprintf(b, sizeof b, "%.0f\xC2\xB0  \xC2\xB7  %.0f%%", s_view.temperature, s_view.humidity);
+      else if (!isnan(s_view.temperature)) snprintf(b, sizeof b, "%.0f\xC2\xB0", s_view.temperature);
+      else b[0] = 0;
+      lv_label_set_text(air_env, b);
+      HbEntity *f = purifier();
+      if (!f) {
+        lv_obj_add_flag(air_mode, LV_OBJ_FLAG_HIDDEN);
+      } else {
+        lv_obj_clear_flag(air_mode, LV_OBJ_FLAG_HIDDEN);
+        char mode[12];
+        strlcpy(mode, f->mode[0] ? f->mode : "auto", sizeof mode);
+        mode[0] = toupper(mode[0]);
+        lv_label_set_text_fmt(air_mode_text, "Purifier \xC2\xB7 %s", f->on ? mode : "Off");
+      }
+      break;
+    }
+  }
+}
+
+static void controls_goto(int i) {
+  s_ctl_page = LV_CLAMP(0, i, s_ctl_n ? s_ctl_n - 1 : 0);
+  hold_confirm_cancel();
+  render_controls();
+}
+static bool controls_next() {
+  if (s_ctl_page + 1 >= s_ctl_n) return false;
+  controls_goto(s_ctl_page + 1);
+  return true;
+}
+static bool controls_prev() {
+  if (s_ctl_page == 0) return false;
+  controls_goto(s_ctl_page - 1);
+  return true;
+}
+
+static void build_controls(lv_obj_t *t) {
+  ctl_kind = mk_label(t, "", F_S, C_AMBER);
+  lv_obj_set_style_text_letter_space(ctl_kind, 2, 0);
+  lv_obj_align(ctl_kind, LV_ALIGN_CENTER, 0, -176);
+  ctl_title = mk_label(t, "", F_L, C_TEXT);
+  lv_obj_set_style_max_width(ctl_title, 280, 0);
+  lv_label_set_long_mode(ctl_title, LV_LABEL_LONG_DOT);
+  lv_obj_align(ctl_title, LV_ALIGN_CENTER, 0, -142);
+  ctl_dots = mk_blank(t);
+  lv_obj_set_size(ctl_dots, 16, CTL_MAX * 14);
+  lv_obj_align(ctl_dots, LV_ALIGN_RIGHT_MID, -50, 0);  // inside the dial ring
+  lv_obj_clear_flag(ctl_dots, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(ctl_dots, ctl_dots_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  ctl_empty = mk_label(t, "No HomeBot devices yet", F_M, C_MUTED);
+  lv_obj_center(ctl_empty);
+
+  // light: the same 300 degree dial as Music, bulb button below the number
+  ctl_light = mk_blank(t);
+  lv_obj_set_size(ctl_light, SCR, SCR);
+  lv_obj_clear_flag(ctl_light, LV_OBJ_FLAG_CLICKABLE);
+  dial_build(lt_dial, ctl_light, C_AMBER, lt_dial_cb);
+  lt_num = mk_bignum(ctl_light, C_TEXT, -24);
+  lt_bulb = mk_round_btn(ctl_light, 84, C_CARD, ICON_LIGHTBULB, I_M, C_MUTED, 0, 72, lt_bulb_cb);  // 6.5 mm
+  lv_obj_set_ext_click_area(lt_bulb, 8);
   lt_bulb_icon = lv_obj_get_child(lt_bulb, 0);
-  lt_air = mk_chip(t, ICON_AIR, C_AIR, "Air", &lt_air_text, lt_air_cb, nullptr);
-  lv_obj_align(lt_air, LV_ALIGN_CENTER, 0, 124);
-  lt_hint = mk_label(t, "LIGHTS", F_S, C_AMBER);
-  lv_obj_set_style_text_letter_space(lt_hint, 2, 0);
-  lv_obj_align(lt_hint, LV_ALIGN_CENTER, 0, 176);
+
+  // plugs: big full-width rows (crew-row sized), hold to switch
+  ctl_plugs = mk_blank(t);
+  lv_obj_set_size(ctl_plugs, SCR, SCR);
+  lv_obj_clear_flag(ctl_plugs, LV_OBJ_FLAG_CLICKABLE);
+  for (int i = 0; i < PLUG_ROWS; i++) {
+    lv_obj_t *r = mk_blank(ctl_plugs);
+    lv_obj_set_size(r, 320, 90);  // 25 x 7 mm, 6 px apart (a hold confirms, so a near-miss is harmless)
+    lv_obj_align(r, LV_ALIGN_CENTER, 0, -80 + i * 96);
+    lv_obj_set_style_bg_color(r, C_CARD, 0);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(r, 28, 0);
+    lv_obj_set_style_border_width(r, 2, 0);
+    lv_obj_set_style_border_color(r, C_CARD_HI, 0);
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r, pl_event_cb, LV_EVENT_ALL, (void *)(intptr_t)i);
+    lv_obj_t *ic = mk_label(r, ICON_OUTLET, I_S, C_MUTED);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 16, 0);
+    pl_name[i] = mk_label(r, "", F_M, C_TEXT);
+    lv_obj_set_style_max_width(pl_name[i], 180, 0);
+    lv_label_set_long_mode(pl_name[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(pl_name[i], LV_ALIGN_LEFT_MID, 52, 0);
+    pl_state[i] = mk_label(r, "", F_M, C_MUTED);
+    lv_obj_align(pl_state[i], LV_ALIGN_RIGHT_MID, -18, 0);
+    pl_row[i] = r;
+  }
+
+  // air: big PM2.5 number, temperature and humidity, the purifier's mode pill
+  ctl_air = mk_blank(t);
+  lv_obj_set_size(ctl_air, SCR, SCR);
+  lv_obj_clear_flag(ctl_air, LV_OBJ_FLAG_CLICKABLE);
+  air_pm = mk_label(ctl_air, "--", F_NUM, C_GREEN);
+  lv_obj_align(air_pm, LV_ALIGN_CENTER, 0, -44);
+  air_word = mk_label(ctl_air, "PM2.5", F_S, C_MUTED);
+  lv_obj_set_style_text_letter_space(air_word, 2, 0);
+  lv_obj_align(air_word, LV_ALIGN_CENTER, 0, 20);
+  air_env = mk_label(ctl_air, "", F_M, C_TEXT);
+  lv_obj_align(air_env, LV_ALIGN_CENTER, 0, 56);
+  air_mode = mk_chip(ctl_air, ICON_AIR, C_AIR, "Purifier", &air_mode_text, air_mode_cb, nullptr);
+  lv_obj_set_height(air_mode, 84);  // 6.5 mm + 6 px ext click = 7.5 mm
+  lv_obj_set_style_radius(air_mode, 42, 0);
+  lv_obj_set_style_pad_hor(air_mode, 24, 0);
+  lv_obj_align(air_mode, LV_ALIGN_CENTER, 0, 128);
 }
 
 // ======================================================================
@@ -882,9 +1050,27 @@ static void md_dial_cb(int v, bool done) {
   md_pend_set(*m, nullptr, v / 100.0f);
 }
 
+// Album-art theme (hub "theme" message): the ring, play button, source icon, caption and the
+// EQ take the cover's accent; null puts the default cyan back.
+static lv_obj_t *md_play, *md_cap, *md_src_icon;
+static void apply_music_theme(lv_color_t a, uint32_t a_hex, uint32_t a2_hex) {
+  md_dial.accent = a;
+  lv_obj_invalidate(md_dial.obj);
+  lv_obj_set_style_bg_color(md_play, a, 0);
+  lv_obj_set_style_text_color(md_src_icon, a, 0);
+  lv_obj_set_style_text_color(md_cap, a, 0);
+  watch_eq_set_colors(a_hex, a2_hex);
+}
+void ui_on_theme(uint32_t accent, uint32_t accent2, bool set) {
+  if (!md_play) return;
+  if (set) apply_music_theme(lv_color_hex(accent), accent, accent2);
+  else apply_music_theme(C_CYAN, 0, 0);  // 0, 0 = the EQ's own palette
+}
+
 static void build_music(lv_obj_t *t) {
   dial_build(md_dial, t, C_CYAN, md_dial_cb);
   lv_obj_t *src = mk_chip(t, ICON_SPEAKER, C_CYAN, "", &md_src, md_src_cb, nullptr);
+  md_src_icon = lv_obj_get_child(src, 0);
   lv_obj_set_style_max_width(md_src, 150, 0);
   lv_label_set_long_mode(md_src, LV_LABEL_LONG_DOT);
   lv_obj_align(src, LV_ALIGN_CENTER, 0, -112);
@@ -902,14 +1088,19 @@ static void build_music(lv_obj_t *t) {
 
   lv_obj_t *prev = mk_round_btn(t, 56, C_CARD_HI, ICON_PREV, I_M, C_TEXT, -92, 38, nullptr);
   lv_obj_add_event_cb(prev, md_skip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+  lv_obj_set_ext_click_area(prev, 18);  // 56 px drawn (4.4 mm) -> 92 px to the finger (7.2 mm)
   lv_obj_t *play = mk_round_btn(t, 84, C_CYAN, ICON_PLAY, I_L, C_INK, 0, 38, md_play_cb);
+  md_play = play;
+  lv_obj_set_ext_click_area(play, 4);  // 84 px -> 92 px (7.2 mm); edge to edge with prev / next, no overlap
   md_play_icon = lv_obj_get_child(play, 0);
   lv_obj_t *next = mk_round_btn(t, 56, C_CARD_HI, ICON_NEXT, I_M, C_TEXT, 92, 38, nullptr);
   lv_obj_add_event_cb(next, md_skip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+  lv_obj_set_ext_click_area(next, 18);
 
   md_vol = mk_label(t, "Volume --", F_S, C_MUTED);
   lv_obj_align(md_vol, LV_ALIGN_CENTER, 0, 118);
   lv_obj_t *cap = mk_label(t, "MUSIC", F_S, C_CYAN);
+  md_cap = cap;
   lv_obj_set_style_text_letter_space(cap, 2, 0);
   lv_obj_align(cap, LV_ALIGN_CENTER, 0, 176);
 }
@@ -1013,9 +1204,8 @@ static void mac_centre_cb(lv_event_t *) {
 static ContextState s_ctx{};
 static AgentsState s_agents{};
 static uint8_t s_bright_level = 0;  // forces first apply on boot
-static void run_scene(int i);
-static lv_obj_t *cr_canvas, *cr_row[3], *cr_cat[3], *act_cat;
-static uint8_t cr_step_tick = 0, act_tick = 0;
+static lv_obj_t *cr_canvas, *cr_row[3], *cr_cat[3];
+static uint8_t cr_step_tick = 0;
 
 static uint8_t target_brightness(uint32_t idle) {
 #if HB_ALWAYS_ON
@@ -1231,10 +1421,6 @@ static void mac_chonk_draw_cb(lv_event_t *e) {
 }
 
 static void mac_chonk_tick_cb(lv_timer_t *) {
-  if (s_screen == UI_PET) {
-    watch_pet_tick();
-    return;
-  }
   if (s_screen == UI_MUSIC) {
     HbMedia *mm = media_sel();
     watch_eq_tick(mm && !strcmp(mm->state, "playing"));
@@ -1243,11 +1429,6 @@ static void mac_chonk_tick_cb(lv_timer_t *) {
   if (s_screen == UI_CREW && cr_canvas) {
     cr_step_tick++;
     for (int i = 0; i < 3; i++) if (cr_cat[i] && !lv_obj_has_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(cr_cat[i]);
-    return;
-  }
-  if (s_screen == UI_CLOCK && act_cat) {
-    act_tick++;
-    lv_obj_invalidate(act_cat);
     return;
   }
   if (s_screen != UI_MAC || !s_awake || chonk_popin_visible()) return;
@@ -1502,93 +1683,6 @@ static void ov_closed_cb(lv_anim_t *a) {
 }
 
 // ======================================================================
-// Room (SWIPE <-): Variation A - Pixel Radial Quadrant Arcs
-// ======================================================================
-
-static lv_obj_t *rm_canvas, *rm_temp, *rm_sub, *rm_mode;
-static uint8_t rm_active = 1;  // 0=WORK, 1=MOVIE, 2=SLEEP, 3=AIR
-
-static void rm_draw_cb(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_obj_t *o = lv_event_get_target(e);
-  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  static const int16_t A0[4] = {235, 325, 55, 145};  // 12=270, 3=0, 6=90, 9=180
-  static const uint32_t COL[4] = {0xf59e0b, 0xf2994a, 0x818cf8, 0x5fd4e6};
-  for (int i = 0; i < 4; i++) {
-    bool on = (i == rm_active);
-    pixel_arc_draw(ctx, c, 206, on ? 15 : 9, A0[i], A0[i] + 70, lv_color_hex(COL[i]), on ? LV_OPA_COVER : 75);
-  }
-}
-
-static void render_room_pixel() {
-  if (!rm_temp) return;
-  char buf[40];
-  if (!isnan(s_view.temperature)) {
-    snprintf(buf, sizeof buf, "%.0f\xC2\xB0", s_view.temperature);
-    lv_label_set_text(rm_temp, buf);
-  } else {
-    lv_label_set_text(rm_temp, "--\xC2\xB0");
-  }
-  if (s_view.pm25 >= 0 && !isnan(s_view.humidity)) {
-    snprintf(buf, sizeof buf, "AIR %d \xC2\xB7 HUM %.0f%%", s_view.pm25, s_view.humidity);
-  } else if (s_view.pm25 >= 0) {
-    snprintf(buf, sizeof buf, "AIR %d", s_view.pm25);
-  } else {
-    snprintf(buf, sizeof buf, "ROOM CALM");
-  }
-  lv_label_set_text(rm_sub, buf);
-  static const char *const MNAME[4] = {"WORK", "MOVIE", "SLEEP", "AIR"};
-  static const uint32_t MCOL[4] = {0xf59e0b, 0xf2994a, 0x818cf8, 0x5fd4e6};
-  lv_label_set_text(rm_mode, MNAME[rm_active & 3]);
-  lv_obj_set_style_text_color(rm_mode, lv_color_hex(MCOL[rm_active & 3]), 0);
-  if (rm_canvas) lv_obj_invalidate(rm_canvas);
-}
-
-static void rm_tap_cb(lv_event_t *) {
-  lv_point_t p;
-  lv_indev_get_point(lv_indev_get_act(), &p);
-  float a = compass((float)(p.x - CX), (float)(p.y - CY));
-  int q = (a >= 315 || a < 45) ? 0 : (a < 135) ? 1 : (a < 225) ? 2 : 3;
-  rm_active = (uint8_t)q;
-  if (q == 0) run_scene(2);       // Focus / Work
-  else if (q == 1) run_scene(0);  // Movie
-  else if (q == 2) run_scene(3);  // Sleep
-  else {
-    HbEntity *f = purifier();
-    if (f) command_mode(*f, f->on ? "auto" : "favorite");
-    else show_toast("Air purifier toggle", true);
-  }
-  render_room_pixel();
-}
-
-static void build_room_pixel(lv_obj_t *t) {
-  rm_canvas = mk_blank(t);
-  lv_obj_set_size(rm_canvas, SCR, SCR);
-  lv_obj_set_style_bg_color(rm_canvas, C_BG, 0);
-  lv_obj_set_style_bg_opa(rm_canvas, LV_OPA_COVER, 0);
-  lv_obj_add_flag(rm_canvas, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(rm_canvas, rm_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  lv_obj_add_event_cb(rm_canvas, rm_tap_cb, LV_EVENT_CLICKED, nullptr);
-
-  rm_mode = mk_label(rm_canvas, "MOVIE", F_S, lv_color_hex(0xf2994a));
-  lv_obj_align(rm_mode, LV_ALIGN_CENTER, 0, -56);
-  rm_temp = mk_label(rm_canvas, "--\xC2\xB0", F_XL, C_TEXT);
-  lv_obj_align(rm_temp, LV_ALIGN_CENTER, 0, -6);
-  rm_sub = mk_label(rm_canvas, "ROOM", F_S, lv_color_hex(0x5fd4e6));
-  lv_obj_align(rm_sub, LV_ALIGN_CENTER, 0, 38);
-
-  // Subtle edge quadrant labels
-  lv_obj_t *l0 = mk_label(rm_canvas, "WORK", F_S, lv_color_hex(0x888480));
-  lv_obj_align(l0, LV_ALIGN_CENTER, 0, -162);
-  lv_obj_t *l1 = mk_label(rm_canvas, "MOVIE", F_S, lv_color_hex(0x888480));
-  lv_obj_align(l1, LV_ALIGN_CENTER, 144, 0);
-  lv_obj_t *l2 = mk_label(rm_canvas, "SLEEP", F_S, lv_color_hex(0x888480));
-  lv_obj_align(l2, LV_ALIGN_CENTER, 0, 162);
-  lv_obj_t *l3 = mk_label(rm_canvas, "AIR", F_S, lv_color_hex(0x888480));
-  lv_obj_align(l3, LV_ALIGN_CENTER, -148, 0);
-}
-
-// ======================================================================
 // Crew (SWIPE UP): Variation A - Claude + Gemini Split Arc + Rows (Pixel)
 // ======================================================================
 
@@ -1725,94 +1819,16 @@ static void build_crew(lv_obj_t *t) {
   }
 }
 
-// ======================================================================
-// Desk Action Hub (SWIPE DOWN): Variation D - Rotary Action Wheel (Pixel)
-// ======================================================================
 
-static lv_obj_t *act_canvas;
-
-static void act_draw_cb(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_obj_t *o = lv_event_get_target(e);
-  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  static const int16_t A0[4] = {276, 6, 96, 186};
-  static const uint32_t COL[4] = {0xf2994a, 0x34d399, 0x818cf8, 0x5fd4e6};
-  for (int i = 0; i < 4; i++) {
-    pixel_arc_draw(ctx, c, 204, 15, A0[i], A0[i] + 78, lv_color_hex(COL[i]), LV_OPA_COVER);
-    pixel_arc_draw(ctx, c, 174, 8, A0[i] + 4, A0[i] + 74, lv_color_hex(COL[i]), 70);
-  }
-}
-
-static void act_cat_draw_cb(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_obj_t *o = lv_event_get_target(e);
-  lv_area_t a;
-  lv_obj_get_coords(o, &a);
-  chonk_draw_centered(ctx, (act_tick & 1) ? CHONK_IDLE_1 : CHONK_IDLE_0,
-                      (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 8,
-                      lv_color_hex(0xe07a5f), lv_color_hex(0xffd166), false);
-}
-
-static void act_tap_cb(lv_event_t *) {
-  lv_point_t p;
-  lv_indev_get_point(lv_indev_get_act(), &p);
-  float a = compass((float)(p.x - CX), (float)(p.y - CY));
-  if (a < 90) run_scene(0);       // MOVIE (top-right)
-  else if (a < 180) run_scene(2); // WORK (bottom-right)
-  else if (a < 270) run_scene(3); // SLEEP (bottom-left)
-  else {
-    HbEntity *f = purifier();
-    if (f) command_mode(*f, f->on ? "auto" : "favorite");
-    else show_toast("Air purifier toggle", true);
-  }
-}
-
-static void build_action_wheel(lv_obj_t *t) {
-  act_canvas = mk_blank(t);
-  lv_obj_set_size(act_canvas, SCR, SCR);
-  lv_obj_set_style_bg_color(act_canvas, C_BG, 0);
-  lv_obj_set_style_bg_opa(act_canvas, LV_OPA_COVER, 0);
-  lv_obj_add_flag(act_canvas, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(act_canvas, act_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  lv_obj_add_event_cb(act_canvas, act_tap_cb, LV_EVENT_CLICKED, nullptr);
-
-  act_cat = mk_blank(act_canvas);
-  lv_obj_set_size(act_cat, 108, 92);
-  lv_obj_center(act_cat);
-  lv_obj_clear_flag(act_cat, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(act_cat, act_cat_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-
-  static const int16_t LX[4] = {92, 92, -92, -92};
-  static const int16_t LY[4] = {-92, 92, 92, -92};
-  static const char *const LL[4] = {"MOVIE", "WORK", "SLEEP", "AIR"};
-  static const uint32_t LC[4] = {0xf2994a, 0x34d399, 0x818cf8, 0x5fd4e6};
-  for (int i = 0; i < 4; i++) {
-    lv_obj_t *lb = mk_label(act_canvas, LL[i], F_S, lv_color_hex(LC[i]));
-    lv_obj_align(lb, LV_ALIGN_CENTER, LX[i], LY[i]);
-  }
-}
-
-static void tile_room_scene_cb(int q) {
-  if (q == 0) run_scene(2);       // WORK
-  else if (q == 1) run_scene(0);  // MOVIE
-  else if (q == 2) run_scene(3);  // SLEEP
-  else {
-    HbEntity *f = purifier();
-    if (f) command_mode(*f, f->on ? "auto" : "favorite");
-    else show_toast("Air purifier toggle", true);
-  }
-}
 
 static void render_screen(int s) {
   switch (s) {
-    case UI_LIGHTS: render_room_pixel(); break;
     case UI_MUSIC: render_music(); break;
     case UI_MAC: render_mac(); break;
-    case UI_CLOCK: if (act_canvas) lv_obj_invalidate(act_canvas); break;
     case UI_CREW: render_crew(); break;
-    case UI_PET: watch_pet_tick(); break;
+    case UI_CONTROLS: render_controls(); break;
     case UI_TILES:
-      watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, tile_room_scene_cb);
+      watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, nullptr);
       watch_tiles_render();
       break;
     default: break;
@@ -1831,11 +1847,8 @@ static void finish_all_anims() {
 static void open_screen(int s, int from_dx, int from_dy, bool anim) {
   anim = anim && OVERLAY_ANIM;
   if (s <= UI_HOME || s >= UI_SCREEN_COUNT || s == s_screen || movie_active()) return;
+  if (s == UI_LIGHTS || s == UI_CLOCK) return;  // retired slots: empty containers
   if (s != UI_MAC) hb_refresh();
-  if (s == UI_CLOCK && s_event_new) {  // seen: the top collar arc goes quiet
-    s_event_new = false;
-    render_collar();
-  }
   const int prev = s_screen;
   s_screen = s;
   finish_all_anims();
@@ -1884,168 +1897,11 @@ static void close_to_home(bool anim) {
   lv_anim_start(&a);
 }
 
-// ======================================================================
-// Scene wheel: press and hold Pumpkin
-// ======================================================================
-
-#define WHEEL_R 212       // outer edge; centreline r 176
-#define WHEEL_W 72
-#define WHEEL_MID 176
-#define WHEEL_DEAD_R 110  // let go inside this to cancel
-#define SEG_N 5
-static const struct { const char *name, *icon; } SEG[SEG_N] = {
-    {"Movie", ICON_PLAY}, {"Chill", ICON_SPARKLE}, {"Focus", ICON_LIGHTBULB}, {"Sleep", ICON_BEDTIME},
-    {"All off", ICON_POWER}};
-static lv_obj_t *wheel, *wheel_seg[SEG_N], *wheel_hint;
-static int s_hover = -1;
-static bool s_wheel_open;
-
+// HomeBot scenes / skills as reported (the board no longer runs scenes itself: the user asked
+// for direct device control instead; kept for action results and the hub's toasts).
 static HbAction s_actions[HB_MAX_ACTIONS];
 static int s_action_count;
 static char s_scene_running[48];  // action id whose result gets a toast
-
-static void wheel_draw_cb(lv_event_t *e) {
-  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-  lv_obj_t *o = lv_event_get_target(e);
-  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  for (int i = 0; i < SEG_N; i++) {
-    const int mid = i * 360 / SEG_N - 90;  // compass 72*i, top first
-    fast_ring_draw(ctx, c, WHEEL_R, WHEEL_W, mid - 33, mid + 33, i == s_hover ? C_ORANGE : lv_color_hex(0x262226),
-                   LV_OPA_COVER, false);
-  }
-}
-
-static void wheel_render() {
-  for (int i = 0; i < SEG_N; i++) {
-    const lv_color_t c = i == s_hover ? C_INK : C_TEXT;
-    lv_obj_set_style_text_color(lv_obj_get_child(wheel_seg[i], 0), i == s_hover ? C_INK : C_ORANGE, 0);
-    lv_obj_set_style_text_color(lv_obj_get_child(wheel_seg[i], 1), c, 0);
-  }
-  if (s_hover < 0) lv_label_set_text(wheel_hint, "Slide to a scene");
-  else lv_label_set_text_fmt(wheel_hint, "Let go: %s", SEG[s_hover].name);
-}
-
-static void wheel_open() {
-  if (s_wheel_open) return;
-  s_wheel_open = true;
-  s_hover = -1;
-  cat_set_dim(77);  // Pumpkin at 30%
-  face_look(true, 0, 0);
-  wheel_render();
-  lv_obj_clear_flag(wheel, LV_OBJ_FLAG_HIDDEN);
-  if (!s_action_count) hb_load_actions();
-}
-
-static void wheel_close() {
-  if (!s_wheel_open) return;
-  s_wheel_open = false;
-  lv_obj_add_flag(wheel, LV_OBJ_FLAG_HIDDEN);
-  cat_set_dim(255);
-  face_look(false);
-}
-
-static void wheel_hover_at(lv_point_t p) {
-  const float dx = p.x - CX, dy = p.y - CY;
-  int h = -1;
-  if (dist(dx, dy) >= WHEEL_DEAD_R) h = (int)((compass(dx, dy) + 36) / 72) % SEG_N;
-  if (h == s_hover) return;
-  s_hover = h;
-  if (h >= 0) {
-    const float a = h * 72 * 0.0174533f;
-    face_look(true, sinf(a) * 0.9f, -cosf(a) * 0.9f);
-  } else {
-    face_look(true, 0, 0);
-  }
-  wheel_render();
-  lv_obj_invalidate(wheel);
-}
-
-static const HbAction *find_action(const char *const *words) {
-  for (; *words; words++)
-    for (int i = 0; i < s_action_count; i++)
-      if (strcasestr(s_actions[i].name, *words) || strcasestr(s_actions[i].id, *words)) return &s_actions[i];
-  return nullptr;
-}
-
-// Every light to pct (0 = off). Returns how many were changed.
-static int set_all_lights(int pct) {
-  int n = 0;
-  for (int i = 0; i < s_view.entity_count; i++) {
-    HbEntity &e = s_view.entities[i];
-    if (e.kind != EntityKind::Light) continue;
-    if (pct == 0) {
-      if (!e.on) continue;
-      command_brightness(e, 0);
-    } else {
-      command_brightness(e, LV_MAX(1, (pct * e.bmax + 50) / 100));
-    }
-    n++;
-  }
-  return n;
-}
-
-static void run_scene(int i) {
-  static const char *const W_MOVIE[] = {"movie", "cinema", nullptr};
-  static const char *const W_CHILL[] = {"chill", "relax", "evening", nullptr};
-  static const char *const W_FOCUS[] = {"focus", nullptr};
-  static const char *const W_SLEEP[] = {"good night", "goodnight", "sleep", "bedtime", nullptr};
-  static const char *const W_OFF[] = {"all off", nullptr};
-  static const char *const *const WORDS[SEG_N] = {W_MOVIE, W_CHILL, W_FOCUS, W_SLEEP, W_OFF};
-  static const int LEVEL[SEG_N] = {10, 40, 100, 0, 0};
-  char msg[64];
-  const HbAction *a = find_action(WORDS[i]);
-  if (a) {
-    strlcpy(s_scene_running, a->id, sizeof s_scene_running);
-    hb_run_action(*a);
-    snprintf(msg, sizeof msg, "Running %s", a->name);
-    show_toast(msg, true, SEG[i].icon);
-    UI_LOG("[ui] scene %s -> HomeBot action %s\n", SEG[i].name, a->id);
-    return;
-  }
-  // No saved scene or skill for it: set the lights directly.
-  int n = set_all_lights(LEVEL[i]);
-  if (i == 4) {  // All off: plugs too; the purifier stays on (same as the old Devices page)
-    for (int k = 0; k < s_view.entity_count; k++) {
-      HbEntity &e = s_view.entities[k];
-      if (e.kind != EntityKind::Switch || !e.on) continue;
-      command_power(e, false);
-      n++;
-    }
-  }
-  if (i == 3) face_on_goodnight();
-  if (LEVEL[i] > 0) snprintf(msg, sizeof msg, "%s \xC2\xB7 lights %d%%", SEG[i].name, LEVEL[i]);
-  else snprintf(msg, sizeof msg, n ? "%s \xC2\xB7 turning off" : "%s \xC2\xB7 already off", SEG[i].name);
-  show_toast(msg, true, SEG[i].icon);
-  UI_LOG("[ui] scene %s: %d devices set directly\n", SEG[i].name, n);
-}
-
-static void build_wheel() {
-  wheel = mk_blank(home);
-  lv_obj_set_size(wheel, SCR, SCR);
-  lv_obj_clear_flag(wheel, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(wheel, wheel_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  for (int i = 0; i < SEG_N; i++) {
-    lv_obj_t *col = mk_blank(wheel);
-    lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    mk_label(col, SEG[i].icon, I_S, C_ORANGE);
-    mk_label(col, SEG[i].name, F_S, C_TEXT);
-    const float a = i * 72 * 0.0174533f;
-    lv_obj_align(col, LV_ALIGN_CENTER, (lv_coord_t)lroundf(WHEEL_MID * sinf(a)),
-                 (lv_coord_t)lroundf(-WHEEL_MID * cosf(a)));
-    wheel_seg[i] = col;
-  }
-  wheel_hint = mk_label(wheel, "", F_S, C_TEXT);
-  lv_obj_set_style_bg_color(wheel_hint, lv_color_hex(0x221E22), 0);
-  lv_obj_set_style_bg_opa(wheel_hint, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(wheel_hint, 14, 0);
-  lv_obj_set_style_pad_hor(wheel_hint, 12, 0);
-  lv_obj_set_style_pad_ver(wheel_hint, 5, 0);
-  lv_obj_align(wheel_hint, LV_ALIGN_CENTER, 0, CAT_DY + 4);
-  lv_obj_add_flag(wheel, LV_OBJ_FLAG_HIDDEN);
-}
 
 // ======================================================================
 // Gestures: one hook on the touch driver sees every sample first
@@ -2059,28 +1915,16 @@ static struct {
   lv_point_t p0, p;
   uint32_t t0;
   int screen0;   // screen when the finger went down; -1 = movie mode (it handles its own touches)
-  bool moved, swipe, dial, wheel;
+  bool moved, swipe, dial;
 } T;
 
-// Taps on the rim open the arc's overlay.
-static int collar_hit(lv_point_t p) {
-  const float dx = p.x - CX, dy = p.y - CY;
-  if (dist(dx, dy) < 186) return UI_HOME;
-  const float a = compass(dx, dy);
-  if (a >= 315 || a < 45) return UI_CLOCK;
-  if (a < 135) return UI_MUSIC;
-  if (a < 225) return UI_MAC;
-  return UI_LIGHTS;
-}
 
 static void open_from_home(int s) {
   switch (s) {
-    case UI_LIGHTS: open_screen(s, -70, 0, true); break;
     case UI_MUSIC: open_screen(s, 70, 0, true); break;
     case UI_MAC: open_screen(s, 0, 70, true); break;
-    case UI_CLOCK: open_screen(s, 0, -70, true); break;
     case UI_CREW: open_screen(s, 0, 70, true); break;
-    case UI_PET: open_screen(s, 0, -70, true); break;
+    case UI_CONTROLS: open_screen(s, 0, -70, true); break;
     case UI_TILES: open_screen(s, 70, 0, true); break;
     default: break;
   }
@@ -2097,7 +1941,8 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     T.p0 = T.p = p;
     T.t0 = now;
     T.screen0 = movie_active() ? -1 : s_screen;
-    T.dial = (T.screen0 == UI_MUSIC && dial_grab(md_dial, p.x - CX, p.y - CY));
+    T.dial = (T.screen0 == UI_MUSIC && dial_grab(md_dial, p.x - CX, p.y - CY)) ||
+             (T.screen0 == UI_CONTROLS && ctl_on_light() && dial_grab(lt_dial, p.x - CX, p.y - CY));
     s_last_touch = now;
     return;
   }
@@ -2107,13 +1952,9 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     if (T.screen0 < 0) return;
     const float d = dist(p.x - T.p0.x, p.y - T.p0.y);
     if (d > TAP_SLOP_PX) T.moved = true;
-    if (T.wheel) {
-      wheel_hover_at(p);
-    } else if (T.screen0 == UI_HOME && !T.moved && !T.swipe && now - T.t0 >= HOLD_MS) {
-      T.wheel = true;
-      wheel_open();
-    } else if (!T.swipe && !T.dial && d > SWIPE_PX) {
+    if (!T.swipe && !T.dial && d > SWIPE_PX) {
       T.swipe = true;
+      hold_confirm_cancel();  // a swipe is never a confirm-hold (LVGL stops sending PRESSING now)
       if (s_indev) lv_indev_wait_release(s_indev);  // whatever was pressed gets PRESS_LOST, not a click
     }
     return;
@@ -2121,18 +1962,25 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
   if (!T.down) return;
   T.down = false;  // finger up
   if (board_touch_take_cancel()) {  // the panel stopped answering mid-touch: do nothing
-    if (T.wheel) wheel_close();
+    hold_confirm_cancel();
     if (s_indev) lv_indev_wait_release(s_indev);
     return;
   }
   if (T.screen0 < 0) return;
-  if (T.wheel) {
-    const int h = s_hover;
-    wheel_close();
-    if (h >= 0) run_scene(h);
-    return;
-  }
   const int dx = T.p.x - T.p0.x, dy = T.p.y - T.p0.y;
+  if (T.swipe && T.screen0 != UI_MAC && T.screen0 != UI_HOME) {
+    // Leaving a card takes a deliberate swipe: a short wobble does nothing (the press is still
+    // cancelled, so no button fires either).
+    if (dist(dx, dy) < SWIPE_EXIT_PX) return;
+    // On Music, a drag that starts on the volume ring and runs along it is a missed knob grab,
+    // not "take me home": only a swipe across the screen (mostly radial) leaves.
+    const float sx = T.p0.x - CX, sy = T.p0.y - CY, r0 = dist(sx, sy);
+    const bool on_dial = T.screen0 == UI_MUSIC || (T.screen0 == UI_CONTROLS && ctl_on_light());
+    if (on_dial && r0 > DIAL_TOUCH_R - 30) {
+      const float radial = fabsf((dx * sx + dy * sy) / r0), tangential = fabsf((dx * sy - dy * sx) / r0);
+      if (tangential > radial) return;
+    }
+  }
   if (T.swipe) {
     if (T.screen0 == UI_MAC) {
       if (abs(dx) >= abs(dy)) {
@@ -2143,7 +1991,8 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
           open_from_home(UI_MUSIC);  // SWIPE LEFT -> Media + Pixel Equalizer
         }
       } else {
-        open_from_home(dy < 0 ? UI_CREW : UI_PET);  // UP -> Crew, DOWN -> Pixel Pet
+        if (dy > 0) controls_goto(0);  // actionable card first
+        open_from_home(dy < 0 ? UI_CREW : UI_CONTROLS);  // finger up -> Crew, finger down -> Home controls
       }
     } else if (T.screen0 == UI_TILES) {
       if (abs(dx) >= abs(dy)) {
@@ -2152,20 +2001,20 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
       } else {
         open_screen(UI_MAC, 0, 0, false);
       }
-    } else if (T.screen0 != UI_HOME) {
-      open_screen(UI_MAC, 0, 0, false);
-    } else if (abs(dx) >= abs(dy)) {
-      open_from_home(dx > 0 ? UI_LIGHTS : UI_MUSIC);
+    } else if (T.screen0 == UI_CONTROLS) {
+      // the stack sits above home: finger down = the next card up the stack, finger up = back
+      if (abs(dy) > abs(dx)) {
+        if (dy > 0) controls_next();
+        else if (!controls_prev()) open_screen(UI_MAC, 0, 0, false);
+      } else {
+        open_screen(UI_MAC, 0, 0, false);
+      }
     } else {
-      open_from_home(dy < 0 ? UI_MAC : UI_CLOCK);
+      open_screen(UI_MAC, 0, 0, false);  // any other card, and the legacy v1 home
     }
     return;
   }
-  if (T.screen0 == UI_HOME && s_screen == UI_HOME && !T.moved && now - T.t0 < HOLD_MS) {
-    const int s = collar_hit(T.p0);
-    if (s != UI_HOME) open_from_home(s);
-    else face_tap();
-  }
+  if (T.screen0 == UI_HOME && s_screen == UI_HOME && !T.moved) face_tap();
 }
 
 // ======================================================================
@@ -2210,14 +2059,40 @@ static void imu_tick(bool screen_off) {
   }
 }
 
+static bool agents_busy() {
+  for (int i = 0; i < s_agents.count && i < 4; i++)
+    if (s_agents.sessions[i].state == AGENT_WORKING || s_agents.sessions[i].state == AGENT_WAITING) return true;
+  return false;
+}
+
+// How long the current card may stay up without a touch before going home (0 = never).
+static uint32_t overlay_dwell_ms(int s) {
+  switch (s) {
+    case UI_MAC: return 0;
+    case UI_HOME: return LEGACY_HOME_RETURN_MS;
+    case UI_MUSIC: {
+      HbMedia *m = media_sel();
+      if (m && !strcmp(m->state, "playing")) return HB_LIVE_RETURN_MS;
+      break;
+    }
+    case UI_CREW:
+      if (agents_busy()) return HB_LIVE_RETURN_MS;
+      break;
+    default: break;
+  }
+  return HB_FACE_RETURN_MS;
+}
+
 static void power_tick_cb(lv_timer_t *) {
   imu_tick(s_bright_level == 0);
   const uint32_t idle = lv_disp_get_inactive_time(nullptr);
-  if (s_screen != UI_MAC && s_screen != UI_HOME && !T.down && lv_tick_elaps(s_last_touch) > OVERLAY_RETURN_MS) open_screen(UI_MAC, 0, 0, false);
+  const uint32_t dwell = overlay_dwell_ms(s_screen);
+  if (dwell && !T.down && !movie_active() && lv_tick_elaps(s_last_touch) > dwell) open_screen(UI_MAC, 0, 0, false);
   apply_brightness(target_brightness(idle));
 }
 
 bool ui_is_awake() { return s_awake; }
+int ui_current_screen() { return s_screen; }
 
 static void clock_tick_cb(lv_timer_t *) {
   time_t now = time(nullptr);
@@ -2227,10 +2102,6 @@ static void clock_tick_cb(lv_timer_t *) {
   char buf[8];
   strftime(buf, sizeof buf, "%H:%M", &tm);
   if (strcmp(buf, lv_label_get_text(home_time))) lv_label_set_text(home_time, buf);
-  if (s_screen == UI_PET) {
-    watch_pet_tick();
-    return;
-  }
   if (s_screen == UI_MUSIC) {
     HbMedia *mm = media_sel();
     watch_eq_tick(mm && !strcmp(mm->state, "playing"));
@@ -2240,11 +2111,6 @@ static void clock_tick_cb(lv_timer_t *) {
     cr_step_tick++;
     render_crew();
   }
-  if (s_screen == UI_CLOCK && act_cat) {
-    act_tick++;
-    lv_obj_invalidate(act_cat);
-  }
-  if (s_screen == UI_LIGHTS) render_room_pixel();
 }
 
 // ======================================================================
@@ -2311,6 +2177,20 @@ void ui_on_agents(const AgentsState &ag) {
   if (s_screen == UI_CREW) render_crew();
 }
 
+// Tapping a pop-in opens what it is about and tells the hub it was seen.
+static void popin_tapped(const PopinEvent &ev) {
+  companion_seen(ev.kind);
+  if (movie_active()) return;
+  const char *t = ev.target;
+  const int s = !strcmp(t, "crew") ? UI_CREW
+              : (!strcmp(t, "music") || !strcmp(t, "media")) ? UI_MUSIC
+              : !strcmp(t, "tiles") ? UI_TILES
+              : (!strcmp(t, "home") || !strcmp(t, "room")) ? UI_CONTROLS
+                                  : UI_MAC;
+  s_last_touch = lv_tick_get();
+  open_screen(s, 0, 0, false);
+}
+
 void ui_on_event(const PopinEvent &ev) {
   uint32_t col = s_ctx.accent ? s_ctx.accent : 0xe07a5f;
   chonk_popin_show(ev, col);
@@ -2372,17 +2252,9 @@ void ui_bench_goto_now(int s) {
 }
 lv_obj_t *ui_bench_tile(int s) { return s <= UI_HOME || s >= UI_SCREEN_COUNT ? home : ov[s]; }
 
-void ui_debug_wheel(int hover) {
-  if (hover == -2) {
-    wheel_close();
-    return;
-  }
-  wheel_open();
-  if (hover >= 0) {
-    const float a = hover * 72 * 0.0174533f;
-    wheel_hover_at({(lv_coord_t)(CX + 176 * sinf(a)), (lv_coord_t)(CY - 176 * cosf(a))});
-  }
-}
+void ui_controls_goto(int page) { controls_goto(page); }
+int ui_controls_page() { return s_ctl_page; }
+int ui_controls_count() { return s_ctl_n; }
 
 void ui_init() {
   init_styles();
@@ -2393,28 +2265,29 @@ void ui_init() {
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
   build_home(scr);
-  build_wheel();
   for (int i = 1; i < UI_SCREEN_COUNT; i++) ov[i] = mk_overlay(scr);
-  build_room_pixel(ov[UI_LIGHTS]);  // Pixel Radial Quadrant Arcs (Variation A)
   build_music(ov[UI_MUSIC]);
   watch_eq_build(ov[UI_MUSIC]);     // 28-bar radial LED Pixel Equalizer on Media
   build_mac(ov[UI_MAC]);
-  build_action_wheel(ov[UI_CLOCK]); // Legacy compat
   build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows
-  watch_pet_build(ov[UI_PET]);      // Interactive Pixel Pet / Desk Buddy (SWIPE DOWN)
+  build_controls(ov[UI_CONTROLS]);  // Home controls stack: lights, plugs, air (SWIPE DOWN)
   watch_tiles_build(ov[UI_TILES]);  // Dynamic Galaxy Watch-style Tile Carousel + Store (SWIPE RIGHT)
-  watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, tile_room_scene_cb);
+  watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, nullptr);
 
   movie_build(scr, home, CAT_DY);  // above the screens, below the toast
   movie_set_on_change([] {
     if (movie_active()) {
-      wheel_close();
+      hold_confirm_cancel();
       close_to_home(false);
+    } else if (s_screen == UI_HOME) {
+      open_screen(UI_MAC, 0, 0, false);  // film over: back to the v2 home, not the legacy Pumpkin home
     }
     update_face();
   });
   build_toast();
   chonk_popin_init();
+  chonk_popin_set_on_tap(popin_tapped);
+  hold_confirm_set_hint([](const char *t) { show_toast(t, true); });
   render_all();
   render_mac();
   open_screen(UI_MAC, 0, 0, false);  // UI v2: boot straight to Mac Orbit + Stepped Chonk Cat
