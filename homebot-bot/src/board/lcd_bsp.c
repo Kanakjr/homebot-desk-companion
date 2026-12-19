@@ -7,6 +7,7 @@
 // windows) and uses a malloc'd buffer that lands in PSRAM, which is then DMA'd
 // to the panel. Both show up as torn / ghosted overlays on screen.
 #include "lcd_bsp.h"
+#include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/queue.h"
@@ -127,6 +128,22 @@ static void monitor_cb(lv_disp_drv_t *drv, uint32_t time_ms, uint32_t px) {
 }
 
 static volatile bool s_touch_cancel;  // set by touch_cb, taken by the UI's touch hook
+
+// BOOT key (GPIO0, the button that isn't RESET): pulled up, low while pressed. GPIO0 is a
+// strapping pin, which only matters at power-on; reading it afterwards is fine. Nothing else on
+// this board uses it (lcd_config.h).
+bool board_boot_button(void) {
+  static bool init;
+  if (!init) {
+    gpio_config_t c = {};
+    c.pin_bit_mask = 1ULL << GPIO_NUM_0;
+    c.mode = GPIO_MODE_INPUT;
+    c.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&c);
+    init = true;
+  }
+  return gpio_get_level(GPIO_NUM_0) == 0;
+}
 
 bool board_touch_take_cancel(void) {
   const bool c = s_touch_cancel;

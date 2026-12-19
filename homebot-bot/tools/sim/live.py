@@ -76,6 +76,10 @@ FIXTURES = {
     "movie_pause": [{"t": "np", "state": "paused", "title": "The Long Night Shift", "sub": "2026", "kind": "movie",
                      "dur": 7680, "pos": 2950, "vol": 80}],
     "movie_stop": [{"t": "np", "state": "idle"}],
+    # an episode 70 s in, inside the intro marker (60..92 s): the Cinema app shows SKIP INTRO
+    "movie_play_intro": [{"t": "np", "state": "playing", "title": "Harbour Lights", "sub": "S2 E3", "kind": "episode",
+                          "dur": 2700, "pos": 70, "vol": 80,
+                          "seg": [{"type": "intro", "start": 60, "end": 92}, {"type": "credits", "start": 2610, "end": 2700}]}],
     "theme_warm": [{"t": "theme", "accent": "#ff5a4d", "accent2": "#ff9a52", "src": "spotify"}],
     "theme_reset": [{"t": "theme", "accent": None}],
     "context_music": [{"t": "context", "face": "music", "app": "SPOTIFY", "line": "Blinding Lights", "progress": 0.4, "accent": "#5fd4e6"}],

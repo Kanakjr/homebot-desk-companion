@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('net');
-const { createBridge, pickTarget, toNowPlaying, episodeLabel, STALE_MS } = require('../server/bridge');
+const { createBridge, pickTarget, toNowPlaying, episodeLabel, STALE_MS, STALE_PLAYING_MS } = require('../server/bridge');
 const { register } = require('../server');
 
 function fakeRegistry() {
@@ -40,6 +40,19 @@ test('a target that stopped reporting counts as idle', () => {
     const at = (ms) => playing({ nowPlaying: { ...playing().nowPlaying, updatedAt: ms } });
     assert.equal(pickTarget([at(now - 5000)], null, now).id, 'mac');
     assert.equal(pickTarget([at(now - STALE_MS - 1)], null, now), null);
+});
+
+test('quitting the app mid-film ends movie mode in seconds, not ~25 s', () => {
+    // remote keeps a quit app "playing" and online; only the reports stop.
+    const now = 1_000_000;
+    const at = (ms, over = {}) => playing({ ...over, nowPlaying: { ...playing().nowPlaying, updatedAt: ms } });
+    assert.equal(pickTarget([at(now - STALE_PLAYING_MS - 1)], null, now), null);
+    assert.ok(STALE_PLAYING_MS <= 12000);
+    // paused targets keep the longer window
+    assert.equal(pickTarget([at(now - STALE_PLAYING_MS - 1, { state: 'paused' })], null, now).id, 'mac');
+    // a remote that reports the receiver stream closing drops it at once
+    assert.equal(pickTarget([at(now - 1000, { connected: false })], null, now), null);
+    assert.equal(pickTarget([at(now - 1000, { connected: true })], null, now).id, 'mac');
 });
 
 test('register stays off without a token or without remote', () => {
@@ -89,4 +102,33 @@ test('talks to the companion over TCP: hello, np, commands, idle', async () => {
     await wait(() => lines[lines.length - 1].state === 'idle');
     bridge.stop();
     server.close();
+});
+
+test('skip segments ride along in np, and only the subtitle key is forwarded', async () => {
+    const { boardSegments } = require('../server/bridge');
+    assert.deepEqual(boardSegments([{ type: 'intro', start: 61.04, end: 92.96, source: 'introdb' }, { type: 'postcredits', start: 1, end: 2 }, { type: 'x' }]),
+        [{ type: 'intro', start: 61, end: 93 }]);
+    const reg = fakeRegistry();
+    const sentLines = [];
+    const sock = new (require('events'))();
+    sock.write = (l) => sentLines.push(JSON.parse(l));
+    sock.setEncoding = () => {};
+    sock.destroy = () => {};
+    let lookups = 0;
+    const bridge = createBridge({
+        registry: reg, token: 't', log: null, connect: () => sock,
+        segmentsFor: async (id) => { lookups++; return { segments: [{ type: 'intro', start: 60, end: 90 }], id }; },
+    });
+    bridge.start();
+    sock.emit('connect');
+    reg.emit([playing()]);
+    await new Promise((r) => setTimeout(r, 20));
+    reg.emit([playing({ nowPlaying: { ...playing().nowPlaying, timeMs: 65000 } })]);
+    const last = sentLines.filter((l) => l.t === 'np').pop();
+    assert.deepEqual(last.seg, [{ type: 'intro', start: 60, end: 90 }]);
+    assert.equal(lookups, 1);  // cached per videoId
+    assert.equal(bridge.onCommand({ action: 'key', payload: { key: 'Escape' } }).ok, false);
+    bridge.onCommand({ action: 'key', payload: { key: 'C' } });
+    assert.deepEqual(reg.sent.pop(), { targetId: 'mac', action: 'key', payload: { key: 'c', code: 'KeyC', keyCode: 67 } });
+    bridge.stop();
 });

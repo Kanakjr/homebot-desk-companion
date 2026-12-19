@@ -75,6 +75,19 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         board.send({"t": "cmd", "a": "vol", "v": 140})
         self.assertEqual((await cin.recv("cmd"))["payload"], {"volume": 100})
 
+    async def test_skip_segments_reach_the_board_and_subs_toggle(self):
+        board = await self.connect("board", "b-tok")
+        await board.recv("np")
+        cin = await self.connect("cinema", "c-tok")
+        cin.send({"t": "np", "title": "Show", "dur": 3000, "pos": 61, "state": "playing",
+                  "seg": [{"type": "intro", "start": 60.04, "end": 90}, {"type": "evil", "start": 0, "end": 1},
+                          {"type": "recap", "start": 50, "end": 10}]})
+        np = await board.recv("np")
+        self.assertEqual(np["seg"], [{"type": "intro", "start": 60.0, "end": 90.0}])
+        board.send({"t": "cmd", "a": "subs"})
+        cmd = await cin.recv("cmd")
+        self.assertEqual((cmd["action"], cmd["payload"]), ("key", {"key": "c"}))
+
     async def test_ambience_follows_playback_in_dry_run(self):
         cin = await self.connect("cinema", "c-tok")
         for state in ("playing", "paused", "playing", "idle"):

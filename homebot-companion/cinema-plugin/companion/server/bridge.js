@@ -3,10 +3,26 @@
 // Pure enough to test: the registry and the socket factory are passed in.
 
 const MAX_LINE = 8192;
-// The player reports every 5 s, paused or not, and says "idle" when it closes. A target that has
-// gone quiet (app quit, network gone) would otherwise stay "playing" forever.
+// The player reports every 5 s, paused or not, and says "idle" when it leaves the player. Quitting
+// the app says nothing: remote keeps the target "playing" (and "online" for 45 s), so the board
+// stayed in movie mode until the report went stale. A playing target that missed two reports
+// (12 s) is gone; a paused one gets longer, since some players report less often while paused.
 const STALE_MS = 20000;
-const ACTIONS = new Set(['pause', 'resume', 'seek', 'setVolume', 'next']);
+const STALE_PLAYING_MS = 12000;
+const ACTIONS = new Set(['pause', 'resume', 'seek', 'setVolume', 'next', 'key']);
+// "key" reaches the player as a synthetic key press. Only these, never an arbitrary key:
+// C = toggle subtitles (the player's own shortcut).
+const KEYS = { c: { key: 'c', code: 'KeyC', keyCode: 67 } };
+const SEG_TYPES = new Set(['intro', 'recap', 'credits']);
+const MAX_SEGS = 4;
+
+/** skip plugin segments -> the few the board needs: [{type, start, end}] in seconds */
+function boardSegments(list) {
+    return (Array.isArray(list) ? list : [])
+        .filter((s) => s && SEG_TYPES.has(s.type) && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+        .slice(0, MAX_SEGS)
+        .map((s) => ({ type: s.type, start: Math.round(s.start * 10) / 10, end: Math.round(s.end * 10) / 10 }));
+}
 
 /** "tt123:2:5" -> "S2 E5" */
 function episodeLabel(videoId) {
@@ -16,15 +32,19 @@ function episodeLabel(videoId) {
 
 /** The target worth showing: playing first, then paused; the current one wins ties. */
 function pickTarget(targets, currentId, now = Date.now()) {
-    const fresh = (t) => !Number.isFinite(t.nowPlaying.updatedAt) || now - t.nowPlaying.updatedAt < STALE_MS;
-    const live = (targets || []).filter((t) => t && t.nowPlaying && (t.state === 'playing' || t.state === 'paused') && fresh(t));
+    const fresh = (t) => !Number.isFinite(t.nowPlaying.updatedAt)
+        || now - t.nowPlaying.updatedAt < (t.state === 'playing' ? STALE_PLAYING_MS : STALE_MS);
+    // connected: false = the receiver's event stream closed (the app quit). Only newer remotes
+    // report it; older ones fall back to the staleness above.
+    const live = (targets || []).filter((t) => t && t.nowPlaying && t.connected !== false
+        && (t.state === 'playing' || t.state === 'paused') && fresh(t));
     if (!live.length) return null;
     const rank = (t) => (t.state === 'playing' ? 2 : 1) + (t.id === currentId ? 0.5 : 0);
     return live.sort((a, b) => rank(b) - rank(a) || String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
 }
 
 /** remote's target -> companion "np" message */
-function toNowPlaying(target) {
+function toNowPlaying(target, segs) {
     if (!target) return { t: 'np', state: 'idle' };
     const np = target.nowPlaying || {};
     const series = np.type === 'series';
@@ -39,11 +59,12 @@ function toNowPlaying(target) {
     if (Number.isFinite(np.durationMs)) msg.dur = Math.round(np.durationMs / 100) / 10;
     if (Number.isFinite(np.timeMs)) msg.pos = Math.round(np.timeMs / 100) / 10;
     if (Number.isFinite(np.volume)) msg.vol = np.volume;
+    if (segs && segs.length) msg.seg = segs;
     return msg;
 }
 
 function createBridge({ registry, connect, token, log = console, minBackoffMs = 2000, maxBackoffMs = 30000,
-    now = Date.now, sweepMs = 5000 }) {
+    now = Date.now, sweepMs = 2000, segmentsFor = null }) {
     let sock = null;
     let buf = '';
     let backoff = minBackoffMs;
@@ -53,6 +74,22 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
     let lastSent = '';
     let lastTargets = [];
     let sweep = null;
+    // skip segments per videoId: looked up once (segmentsFor is the skip plugin's export, if any)
+    const segCache = new Map();
+    function segsFor(videoId) {
+        if (!segmentsFor || !videoId) return null;
+        if (segCache.has(videoId)) return segCache.get(videoId);
+        segCache.set(videoId, null);  // in flight; also stops a retry storm on failure
+        if (segCache.size > 50) segCache.delete(segCache.keys().next().value);
+        Promise.resolve()
+            .then(() => segmentsFor(videoId))
+            .then((r) => {
+                segCache.set(videoId, boardSegments(r && r.segments ? r.segments : r));
+                publish();
+            })
+            .catch((e) => { if (log && log.warn) log.warn(`skip segments for ${videoId}: ${e.message}`); });
+        return null;
+    }
 
     function send(msg) {
         if (!sock || sock.destroyed || !sock.helloSent) return false;
@@ -63,7 +100,7 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
     function publish(force = false) {
         const target = pickTarget(lastTargets, currentId, now());
         currentId = target ? target.id : null;
-        const msg = toNowPlaying(target);
+        const msg = toNowPlaying(target, target && target.nowPlaying ? segsFor(target.nowPlaying.videoId) : null);
         const key = JSON.stringify(msg);
         if (!force && key === lastSent) return;
         if (send(msg)) lastSent = key;
@@ -72,7 +109,12 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
     function onCommand(cmd) {
         const action = cmd && cmd.action;
         if (!ACTIONS.has(action) || !currentId) return { ok: false };
-        const payload = cmd.payload && typeof cmd.payload === 'object' ? cmd.payload : {};
+        let payload = cmd.payload && typeof cmd.payload === 'object' ? cmd.payload : {};
+        if (action === 'key') {
+            const k = KEYS[String(payload.key || '').toLowerCase()];
+            if (!k) return { ok: false };
+            payload = k;
+        }
         const res = registry.sendCommand(currentId, action, payload, null);
         if (log && log.info) log.info(`board: ${action} -> ${currentId} (${res && res.ok ? 'sent' : (res && res.error) || 'failed'})`);
         return res;
@@ -149,4 +191,4 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
     return { start, stop, publish, onCommand, get currentId() { return currentId; } };
 }
 
-module.exports = { createBridge, pickTarget, toNowPlaying, episodeLabel, STALE_MS };
+module.exports = { createBridge, pickTarget, toNowPlaying, boardSegments, episodeLabel, STALE_MS, STALE_PLAYING_MS };

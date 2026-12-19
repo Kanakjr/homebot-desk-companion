@@ -29,12 +29,14 @@ static std::vector<lv_color_t> fb(W * H);
 // ---- stubs for the board + HomeBot client ----
 extern "C" void board_set_brightness(uint8_t) {}
 extern "C" bool board_touch_take_cancel(void) { return false; }
+extern "C" bool board_boot_button(void) { return false; }
 extern "C" bool board_lvgl_lock(int) { return true; }
 extern "C" void board_lvgl_unlock(void) {}
 void hb_set_power(const HbEntity &e, bool on) { ui_on_control_done(e.id, true); }
 static int n_light_cmds, n_media_cmds;
 void hb_set_light(const char *id, int) { n_light_cmds++; ui_on_control_done(id, true); }
 void hb_set_fan_mode(const char *id, const char *) { ui_on_control_done(id, true); }
+void hb_set_color(const char *id, int, uint32_t) { ui_on_control_done(id, true); }
 void hb_media(const char *id, const char *, float) { n_media_cmds++; ui_on_control_done(id, true); }
 extern "C" bool imu_init(void) { return false; }
 extern "C" bool imu_read(float *, float *, float *) { return false; }

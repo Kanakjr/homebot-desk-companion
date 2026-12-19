@@ -51,6 +51,14 @@ void companion_handle_line(const char *line) {
     np.dur = doc["dur"] | 0.0f;
     np.pos = doc["pos"] | 0.0f;
     np.vol = doc["vol"] | -1;
+    for (JsonObjectConst s : doc["seg"].as<JsonArrayConst>()) {
+      if (np.seg_n >= 4) break;
+      NowPlaying::Seg &g = np.seg[np.seg_n];
+      copy(g.type, sizeof g.type, s["type"]);
+      g.start = s["start"] | -1.0f;
+      g.end = s["end"] | -1.0f;
+      if (g.type[0] && g.start >= 0 && g.end > g.start) np.seg_n++;
+    }
     CP_LOG("[companion] np %s \"%s\" %.0f/%.0f s\n", np.state, np.title, np.pos, np.dur);
     UI_CALL(movie_on_now_playing(np));
   } else if (!strcmp(t, "tick")) {

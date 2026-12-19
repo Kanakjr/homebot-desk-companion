@@ -23,7 +23,8 @@ see `docs/ui-v2/`.
 | Board | Waveshare ESP32-S3-Touch-AMOLED-1.43 (ESP32-S3, 8 MB OPI PSRAM, 16 MB flash) |
 | Display | 466x466 round AMOLED, CO5300 panel driven through the SH8601 QSPI driver (`src/board/esp_lcd_sh8601.*`), 40 MHz |
 | Touch | FT3168 on I2C 0x38 (SDA 47, SCL 48, 400 kHz), sampled at 100 Hz by its own task |
-| IMU | QMI8658 on the same I2C bus (tilt for Pumpkin's eyes, face-down, pick-up) |
+| IMU | QMI8658 on the same I2C bus (tilt for Pumpkin's eyes, face-down, pick-up, double flicks via `src/flick.cpp`) |
+| Buttons | BOOT on GPIO0 is read at runtime (`board_boot_button()`): short = back, 0.7 s = home. RESET can't be used. No PWR key (that's the 1.43C) |
 | Audio | none: no microphone, no speaker |
 | Orientation | `HB_ROTATION 90` in `src/board/lcd_config.h` = turned 180 degrees from Waveshare's demo (USB-C at the top). Rotation is done in software in `flush_cb`, touch is mirrored to match |
 | USB | Plugged into the Mac mini; serial port `/dev/cu.usbmodem*` |
@@ -142,6 +143,8 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
     - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + live repo rows (read-only `focus_session`).
     - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + **28-bar radial Pixel Equalizer** (`watch_eq_*` with bottom cutout for `MUSIC` label).
     - **SWIPE ↓ Home controls (`UI_CONTROLS`, `build_controls` in `ui.cpp`)**: vertical card stack built from HomeBot entities: one card per light (ring = brightness, bulb = on/off), plugs (3 per card, **hold to switch**), Air (PM2.5 / temp / humidity, purifier mode pill). Finger down = next card, up = back, up on card 1 = home. No scenes: Pet, the Room card (`UI_LIGHTS`), the action wheel (`UI_CLOCK`) and the v1 scene wheel were removed (their enum slots stay, `open_screen` refuses them).
+    - **Cards vs apps (pass 3)**: cards (Crew, Tiles, Home controls) go home on a swipe. Apps (Cinema = movie mode, Music, Lights colour = `UI_COLOR`, the old `UI_LIGHTS` slot) own every swipe; leave with BOOT or a swipe in from the left rim (`edge_back` in `ui.cpp`). The gesture table is in `docs/ux-review/README.md`. Cinema shows SKIP INTRO / RECAP from `np.seg`; up = subtitles (`cmd subs` → the player's C key).
+    - **Metered-only switches**: `HB_METERED_ONLY` (`config.h`, default `switch.workstation,switch.desk`) are shown with watts and never switched: the UI draws them without a control and `hb_set_power` refuses them (`src/metered.cpp`).
     - **Hold-to-confirm (`src/hold_confirm.{h,cpp}`)**: 600 ms centre ring for anything that switches real hardware (plug rows, Macros tile). Single tap = hint only; slide or swipe cancels.
     - **Album-art theme**: hub `{"t":"theme","accent","accent2"}` (companion `theme.py`, Spotify CDN only, `sips` 32×32) recolours the Music ring, play button and EQ; `accent: null` = default cyan.
   - **SWIPE → Dynamic Tile Carousel (`UI_TILES`, `src/watch_screens.{h,cpp}`, `src/tile_types.h`)**:

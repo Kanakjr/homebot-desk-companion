@@ -8,6 +8,9 @@ struct NowPlaying {
   char kind[10];    // movie / episode
   float dur, pos;   // seconds
   int vol;          // 0..100, -1 unknown
+  // Skip markers from the player's "skip" plugin (seconds): intro / recap / credits.
+  struct Seg { char type[8]; float start, end; } seg[4];
+  int seg_n;
 };
 
 // Mac health from the companion ({"t":"sys"}), for the Mac rings. -1 = unknown.

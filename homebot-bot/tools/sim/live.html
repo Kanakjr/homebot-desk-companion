@@ -47,6 +47,12 @@
     <button data-swipe="up">↑ swipe up</button>
     <button data-swipe="down">↓ swipe down</button>
     <button id="home">Home</button>
+    <button id="boot" title="BOOT key: short = back (B), hold = home (Shift+B)">BOOT</button>
+    <button id="boot-long">BOOT hold</button>
+    <button data-shake="left" title="double flick (Shift+arrow)">shake ←</button>
+    <button data-shake="right">shake →</button>
+    <button data-shake="up">shake ↑</button>
+    <button data-shake="down">shake ↓</button>
     <button id="ff">+12 s idle</button>
     <button id="shot">Screenshot</button>
   </div>
@@ -169,8 +175,12 @@ document.querySelectorAll('[data-swipe]').forEach(b => b.onclick = () => cmd('sw
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'TEXTAREA') return;
   const m = {ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down'}[e.key];
-  if (m) { cmd('swipe ' + SW[m]); e.preventDefault(); }
+  if (m) { cmd((e.shiftKey ? 'shake ' + m : 'swipe ' + SW[m])); e.preventDefault(); }
+  if (e.key === 'b' || e.key === 'B') cmd(e.shiftKey ? 'button long' : 'button short');
 });
+$('#boot').onclick = () => cmd('button short');
+$('#boot-long').onclick = () => cmd('button long');
+document.querySelectorAll('[data-shake]').forEach(b => b.onclick = () => cmd('shake ' + b.dataset.shake));
 $('#home').onclick = () => cmd('goto 3');
 $('#ff').onclick = () => cmd('ff 12100');
 $('#shot').onclick = async () => { const r = await (await api('/shot?name=live_' + Date.now(), '')).json(); alert('Saved ' + r.path); };

@@ -36,6 +36,9 @@ void companion_ambience(const char *p);
 enum RingMode { RING_PROGRESS, RING_VOLUME };
 
 static lv_obj_t *root, *ring, *mv_chonk, *title_l, *info_l, *preview, *preview_l, *vol_l, *amb_l, *next_chip;
+static lv_obj_t *skip_btn, *skip_l;
+static int s_skip_seg = -1;        // segment the skip button is showing (-1 none)
+static float s_skipped_start = -1; // a segment already skipped (or dismissed) doesn't come back
 static uint8_t mv_chonk_step = 0;
 static uint32_t mv_happy_until = 0;
 static bool mv_sleeping = false;
@@ -98,6 +101,46 @@ static void show_preview(const char *text) {
   s_preview_until = lv_tick_get() + 1200;
 }
 
+// The segment playing now, or -1. Credits count too: NEXT EPISODE on an episode, SKIP CREDITS on a film.
+static int segment_now(float pos) {
+  for (int i = 0; i < s_np.seg_n; i++) {
+    const NowPlaying::Seg &g = s_np.seg[i];
+    if (pos >= g.start && pos < g.end - 1.0f && g.start != s_skipped_start) return i;
+  }
+  return -1;
+}
+
+static void update_skip(float pos) {
+  const int k = segment_now(pos);
+  if (k == s_skip_seg) return;
+  s_skip_seg = k;
+  if (k < 0) {
+    lv_obj_add_flag(skip_btn, LV_OBJ_FLAG_HIDDEN);
+    return;
+  }
+  const char *t = s_np.seg[k].type;
+  lv_label_set_text(skip_l, !strcmp(t, "intro") ? "SKIP INTRO" : !strcmp(t, "recap") ? "SKIP RECAP"
+                            : !strcmp(s_np.kind, "episode") ? "NEXT EPISODE" : "SKIP CREDITS");
+  lv_obj_clear_flag(skip_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void do_skip() {
+  if (s_skip_seg < 0) return;
+  const NowPlaying::Seg g = s_np.seg[s_skip_seg];
+  s_skipped_start = g.start;
+  if (!strcmp(g.type, "credits") && !strcmp(s_np.kind, "episode")) {
+    companion_cmd("next");
+    show_preview("Next episode");
+  } else {
+    set_pos(g.end);
+    companion_cmd("seek", g.end);
+    show_preview(!strcmp(g.type, "intro") ? "Intro skipped" : !strcmp(g.type, "recap") ? "Recap skipped" : "Credits skipped");
+  }
+  update_skip(pos_now());
+}
+
+static void skip_cb(lv_event_t *) { do_skip(); }
+
 static void render() {
   if (!s_active) return;
   const uint32_t now = lv_tick_get();
@@ -140,6 +183,7 @@ static void render() {
   mv_chonk_step++;
   if (mv_chonk) lv_obj_invalidate(mv_chonk);
   lv_label_set_text_fmt(vol_l, "%d", s_np.vol < 0 ? 100 : s_np.vol);
+  update_skip(pos);
 }
 
 static void mv_chonk_draw_cb(lv_event_t *e) {
@@ -217,6 +261,7 @@ static void ring_cb(lv_event_t *e) {
     s_drag_ok = false;
     return;
   }
+  // (s_drag_ok also tells ui.cpp's gesture hook that this touch was a seek, not a swipe)
   if (code == LV_EVENT_VALUE_CHANGED) {
     // LVGL jumps the value to wherever the ring was touched. Only a drag that starts near the
     // knob counts, so brushing the bezel during a film can't jump an hour ahead.
@@ -441,6 +486,23 @@ static void build_ui() {
   lv_obj_set_style_text_align(info_l, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(info_l, LV_ALIGN_CENTER, 0, 158);
 
+  // Skip intro / recap / credits: one big button over the cat while a marker is playing.
+  // 240 x 96 px = 18.7 x 7.5 mm, the biggest target on the board: it's the one you reach for.
+  skip_btn = blank(root);
+  lv_obj_set_size(skip_btn, 240, 96);
+  lv_obj_align(skip_btn, LV_ALIGN_CENTER, 0, CAT_DY);
+  lv_obj_set_style_radius(skip_btn, 48, 0);
+  lv_obj_set_style_bg_color(skip_btn, C_PUMPKIN, 0);
+  lv_obj_set_style_bg_color(skip_btn, lv_color_hex(0xFFB878), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(skip_btn, LV_OPA_COVER, 0);
+  lv_obj_set_style_shadow_width(skip_btn, 0, 0);
+  lv_obj_add_flag(skip_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(skip_btn, skip_cb, LV_EVENT_CLICKED, nullptr);
+  skip_l = label(skip_btn, "SKIP INTRO", &hb_inter_24, lv_color_hex(0x1A1208));
+  lv_obj_set_style_text_letter_space(skip_l, 2, 0);
+  lv_obj_center(skip_l);
+  lv_obj_add_flag(skip_btn, LV_OBJ_FLAG_HIDDEN);
+
   next_chip = pill(root, ICON_NEXT, C_PUMPKIN, "Next episode", nullptr, 0, 92, next_cb);
   lv_obj_add_flag(next_chip, LV_OBJ_FLAG_HIDDEN);
 
@@ -497,6 +559,7 @@ void movie_on_now_playing(const NowPlaying &np) {
     return;
   }
   if (new_title || new_state) s_dismissed = false;
+  if (new_title) s_skipped_start = -1, s_skip_seg = -2;  // -2: re-evaluate on the next render
   if (paused() && !was_paused) {
     s_paused_at = lv_tick_get();
     if (s_active) cat_play("ear");
@@ -523,4 +586,58 @@ void movie_on_tick(float pos, const char *state) {
   if (s_dragging) return;
   set_pos(pos);
   render();
+}
+
+// ---------- the Cinema app's gestures (ui.cpp routes swipes, the button and flicks here) ----------
+
+bool movie_swipe(int dir) {
+  if (!s_active) return false;
+  switch (dir) {
+    case MOVIE_LEFT:
+      set_pos(pos_now() - SEEK_BACK);
+      companion_cmd("seek_rel", (float)-SEEK_BACK);
+      show_preview("-10 s");
+      break;
+    case MOVIE_RIGHT:
+      set_pos(pos_now() + SEEK_FWD);
+      companion_cmd("seek_rel", (float)SEEK_FWD);
+      show_preview("+30 s");
+      break;
+    case MOVIE_UP:
+      companion_cmd("subs");
+      show_preview("Subtitles");
+      break;
+    case MOVIE_DOWN:
+      set_ring_mode(s_mode == RING_VOLUME ? RING_PROGRESS : RING_VOLUME);
+      show_preview(s_mode == RING_VOLUME ? "Volume: drag the ring" : "Progress");
+      break;
+  }
+  render();
+  return true;
+}
+
+bool movie_ring_took_touch() { return s_drag_ok; }
+void movie_touch_down() { s_drag_ok = false; }  // a new touch: forget the last one's ring drag
+
+bool movie_skip_visible() { return s_active && s_skip_seg >= 0; }
+
+bool movie_skip() {
+  if (!movie_skip_visible()) return false;
+  do_skip();
+  render();
+  return true;
+}
+
+bool movie_resume() {
+  if (s_active || !s_dismissed || (!playing() && !paused())) return false;
+  s_dismissed = false;
+  activate();
+  render();
+  return true;
+}
+
+void movie_dismiss() {
+  if (!s_active) return;
+  s_dismissed = true;  // back to the pages until playback changes
+  deactivate();
 }

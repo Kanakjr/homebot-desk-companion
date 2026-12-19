@@ -1030,6 +1030,11 @@ void face_set_visible(bool visible) {
   }
 }
 
+void face_screen_axes(float x, float y, float *sx, float *sy) {
+  *sx = (FACE_TILT_SWAP_XY ? y : x) * FACE_TILT_X_SIGN * FACE_TILT_ROT_SIGN;
+  *sy = (FACE_TILT_SWAP_XY ? x : y) * FACE_TILT_Y_SIGN * FACE_TILT_ROT_SIGN;
+}
+
 void face_imu(float x, float y, float z, float jolt) {
   s_rng ^= (uint32_t)(x * 1e6f) ^ ((uint32_t)(z * 1e6f) << 7);
   float sx = FACE_TILT_SWAP_XY ? y : x, sy = FACE_TILT_SWAP_XY ? x : y;

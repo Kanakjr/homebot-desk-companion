@@ -19,7 +19,15 @@ struct HbEntity {
   int bmax;        // brightness scale: Tapo bulbs use 1-100, WiZ uses 1-255
   float power;     // plugs: watts, NAN if unknown
   char mode[12];   // purifier: auto / silent / favorite
+  uint8_t caps;    // lights: HB_CAP_TEMP (white temperature), HB_CAP_RGB (colour)
+  int kelvin;      // lights: current white temperature, -1 unknown / in colour mode
 };
+#define HB_CAP_TEMP 1
+#define HB_CAP_RGB 2
+
+// True for a metered-only entity (HB_METERED_ONLY in config.h): show it, never switch it.
+bool hb_metered_only(const HbEntity &e);
+bool hb_metered_only_id(const char *id);
 
 // A one-tap "action": a saved scene or an active HomeBot skill.
 struct HbAction {
@@ -68,6 +76,8 @@ void hb_begin();
 void hb_set_power(const HbEntity &e, bool on);
 void hb_set_light(const char *entity_id, int brightness);  // device scale (1..bmax), 0 = off
 void hb_set_fan_mode(const char *entity_id, const char *mode);
+// Light colour: kelvin > 0 = white at that temperature, else rgb (0xRRGGBB). Turns the light on.
+void hb_set_color(const char *entity_id, int kelvin, uint32_t rgb);
 // Media: action is play / pause / next / previous / volume_set (volume 0..1).
 void hb_media(const char *entity_id, const char *action, float volume = NAN);
 

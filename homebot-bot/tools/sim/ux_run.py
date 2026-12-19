@@ -27,7 +27,7 @@ W = H = 466
 PX_PER_MM = 12.84            # 466 px across a 36.3 mm active area (1.43" round AMOLED)
 MIN_TARGET_MM = 7.0          # Material / HIG comfortable minimum on a watch-sized screen
 FINGER_MM = 9.0
-SCREENS = ["HOME(v1)", "RETIRED1", "MUSIC", "MAC", "RETIRED4", "CREW", "CONTROLS", "TILES"]
+SCREENS = ["HOME(v1)", "COLOR", "MUSIC", "MAC", "RETIRED4", "CREW", "CONTROLS", "TILES"]
 CTL = 6
 HOME = 3
 SW = {"right": (120, 233, 350, 233), "left": (350, 233, 120, 233), "up": (233, 350, 233, 120), "down": (233, 120, 233, 350)}
@@ -63,7 +63,16 @@ class Emu:
     def fixture(self, name):
         self._req("/fixture?name=" + name, "")
 
+    def stale_px(self):
+        """Pixels that change when the whole screen is redrawn: > 0 means a partial redraw missed
+        something (what you see is not what you'd tap)."""
+        a = frame_image(self)
+        self.cmd("redraw")
+        b = frame_image(self)
+        return sum(1 for p, q in zip(a.getdata(), b.getdata()) if max(abs(x - y) for x, y in zip(p, q)) > 24)
+
     def shot(self, name, note=""):
+        self.state()  # /cmd doesn't wait: a state query is the barrier that lets queued ff/taps finish
         png = self._req("/shot.png")
         p = os.path.join(self.out, name + ".png")
         open(p, "wb").write(png)
@@ -84,6 +93,7 @@ class Emu:
 
 def frame_image(emu):
     import io
+    emu.state()  # barrier: see Emu.shot
     return Image.open(io.BytesIO(emu._req("/shot.png"))).convert("RGB")
 
 
@@ -203,7 +213,7 @@ def run(url, out):
     reach = set(nav.values()) | {"MAC"}
     e.check("nav: swipe down from home opens the Home controls stack", nav.get("down") == "CONTROLS", json.dumps(nav), "critical")
     bad = []
-    for r in (1, 4):  # retired scene dials: no way back in, not even from tools
+    for r in (4,):  # retired scene wheel: no way back in, not even from tools
         e.home(); e.cmd(f"goto {r}"); e.cmd("ff 100")
         if e.state()["screen"] == r:
             bad.append(SCREENS[r])
@@ -279,15 +289,15 @@ def run(url, out):
     e.cmd("swipe 233 330 233 150 200")
     e.cmd("ff 300")
     s = SCREENS[e.state()["screen"]]
-    e.check("gesture: a deliberate swipe (180 px) still leaves Music", s == "MAC", f"180 px swipe up -> {s}", "major")
+    e.check("app: a deliberate swipe on Music is the app's (volume), not an exit", s == "MUSIC", f"180 px swipe up -> {s}", "major")
     e.home()
     e.cmd("swipe %d %d %d %d" % SW["right"])
     e.cmd("ff 300")
     e.cmd("swipe 233 300 233 200 200")
     e.cmd("ff 300")
     s = SCREENS[e.state()["screen"]]
-    e.check("gesture (design choice): a 100 px / 7.8 mm drag counts as a deliberate exit", True,
-            f"100 px drag up on Music -> {s} (exit threshold is 72 px)", "info")
+    e.check("gesture (design choice): a 100 px / 7.8 mm drag counts as a deliberate app swipe", True,
+            f"100 px drag up on Music -> {s} (swipe threshold is 72 px)", "info")
     e.home()
     e.cmd("swipe %d %d %d %d" % SW["right"])
     e.cmd("ff 300")
@@ -425,7 +435,12 @@ def run(url, out):
         time.sleep(0.3)
         return [f for f in e.fx_since(mark) if '"seen"' not in f]
     plugs = ncards - 2
-    PLUG_Y = 233 - 80  # first plug row
+    PLUG_Y = 233 - 80 + 2 * 96  # third row: Lamp Plug (rows 1-2 are Workstation and Desk, metered-only)
+    for y, nm in ((233 - 80, "Workstation"), (233 + 16, "Desk")):
+        fx = hold_test(CTL, plugs, 233, y, 900)
+        e.check(f"metered-only: holding {nm} never switches it", not fx, f"FX: {fx}", "critical")
+        fx = hold_test(CTL, plugs, 233, y, 70)
+        e.check(f"metered-only: tapping {nm} sends nothing", not fx, f"FX: {fx}", "critical")
     fx = hold_test(CTL, plugs, 233, PLUG_Y, 70)
     e.check("hold: a quick tap on a plug row does nothing", not fx, f"FX: {fx}", "critical")
     fx = hold_test(CTL, plugs, 233, PLUG_Y, 750)
@@ -440,7 +455,7 @@ def run(url, out):
     e.check("hold: holding LOCK 750 ms sends the macro", any("tile_action" in f for f in fx), f"FX: {fx}", "critical")
     e.home(); e.cmd(f"goto {CTL}"); e.cmd(f"tile {plugs}"); e.cmd("ff 300")
     e.cmd(f"down 233 {PLUG_Y}"); e.cmd("ff 350")
-    e.shot("07b_hold_ring", "holding a plug row: the confirm ring fills in the centre")
+    e.shot("07b_hold_ring", "holding the Lamp Plug row: the confirm ring fills in the centre (Desk / Workstation are read-outs)")
     e.cmd("up"); e.cmd("ff 300")
 
     # ---------- 8. Home controls stack: paging + direct device control ----------
@@ -486,6 +501,84 @@ def run(url, out):
     e.check("controls: a tap on the number does nothing", not fx, f"FX: {fx}", "major")
     fx = ctl_fx(ncards - 1, "tap 233 361")
     e.check("controls: tapping the purifier pill cycles its mode", any("fan_mode" in f for f in fx), f"FX: {fx}", "major")
+
+    # ---------- 8c. apps: Music, Cinema and Lights colour own their swipes ----------
+    def fx_of(*cmds):
+        mark = e.log_mark()
+        for c in cmds:
+            e.cmd(c)
+        e.cmd("ff 300"); time.sleep(0.3)
+        return [f for f in e.fx_since(mark) if '"seen"' not in f]
+    e.home(); e.cmd("goto 2"); e.cmd("ff 300")
+    fx = fx_of("swipe %d %d %d %d" % SW["left"])
+    e.check("app Music: swipe left = next track, stays in Music",
+            any('"next"' in f for f in fx) and e.state()["screen"] == 2, f"FX {fx} -> {SCREENS[e.state()['screen']]}", "major")
+    fx = fx_of("swipe 233 330 233 150 200")
+    e.check("app Music: swipe up = volume up", any("volume_set" in f for f in fx), f"FX {fx}", "major")
+    e.cmd("button short"); e.cmd("ff 300")
+    e.check("app Music: the BOOT button goes back home", e.state()["screen"] == HOME, SCREENS[e.state()["screen"]], "critical")
+    e.cmd("goto 2"); e.cmd("ff 300")
+    e.cmd("swipe 50 233 300 240 220"); e.cmd("ff 300")
+    e.check("app Music: a swipe in from the left rim goes back home", e.state()["screen"] == HOME,
+            SCREENS[e.state()["screen"]], "critical")
+    e.cmd("goto 2"); e.cmd("ff 300")
+    e.cmd("swipe 150 233 400 240 220"); e.cmd("ff 300")
+    e.check("app Music: the same swipe from mid-screen is 'previous track', not back", e.state()["screen"] == 2,
+            SCREENS[e.state()["screen"]], "major")
+    # cinema: skip intro, subtitles, seek by swipe, BOOT leaves
+    e.home(); e.fixture("movie_play_intro"); e.cmd("ff 3500")  # let the Music toasts clear first
+    e.shot("09_movie_skip_intro", "Cinema app while the intro plays: SKIP INTRO over the cat")
+    n = e.stale_px()
+    e.check("redraw: the Cinema app matches a full redraw", n < 200, f"{n} stale px", "critical")
+    fx = fx_of("tap 233 223")
+    e.check("app Cinema: tapping SKIP INTRO seeks to the end of the intro",
+            any('"seek"' in f and "92" in f for f in fx), f"FX {fx}", "critical")
+    e.cmd("ff 1500")
+    e.shot("09_movie_after_skip", "after the skip: the button is gone")
+    fx = fx_of("swipe 233 330 233 150 200")
+    e.check("app Cinema: swipe up toggles subtitles", any('"subs"' in f for f in fx), f"FX {fx}", "major")
+    fx = fx_of("swipe %d %d %d %d" % SW["left"])
+    e.check("app Cinema: swipe left seeks back 10 s", any('seek_rel' in f and "-10" in f for f in fx), f"FX {fx}", "major")
+    fx = fx_of("shake right")
+    e.check("app Cinema: a double flick right seeks +30 s", any('seek_rel' in f and "30" in f for f in fx), f"FX {fx}", "minor")
+    e.cmd("button short"); e.cmd("ff 400")
+    st = e.state()
+    e.check("app Cinema: BOOT leaves the app to home while the film plays on", st["screen"] == HOME and not st.get("movie"),
+            json.dumps({k: st.get(k) for k in ("screen", "movie")}), "critical")
+    e.cmd("button short"); e.cmd("ff 400")
+    e.check("app Cinema: BOOT on home goes back into the film", e.state().get("movie") is True,
+            json.dumps({"movie": e.state().get("movie")}), "major")
+    e.cmd("swipe 50 233 300 240 220"); e.cmd("ff 400")
+    e.check("app Cinema: a swipe in from the left rim leaves it too", e.state().get("movie") is False,
+            json.dumps({"movie": e.state().get("movie")}), "major")
+    e.fixture("movie_stop"); e.cmd("ff 300")
+    # lights colour: from the Table Lamp card (WiZ: whites + colours)
+    e.cmd("scenario home"); e.cmd("ff 300")
+    e.home(); e.cmd(f"goto {CTL}"); e.cmd("tile 1"); e.cmd("ff 1200")  # the card change animates
+    e.shot("09_light_card_colour_btn", "light card with the colour button under the bulb")
+    n = e.stale_px()
+    e.check("redraw: the light card matches a full redraw after paging the stack", n < 200, f"{n} stale px", "critical")
+    e.cmd("tap 233 397"); e.cmd("ff 400")
+    e.check("app Colour: the palette button opens the colour app", e.state()["screen"] == 1, SCREENS[e.state()["screen"]], "critical")
+    e.shot("09_colour_warm", "Lights colour app: Table Lamp, first sphere")
+    for _ in range(4):
+        e.cmd("swipe %d %d %d %d" % SW["left"]); e.cmd("ff 250")
+    e.cmd("ff 400")
+    e.shot("09_colour_red", "four swipes on: Red")
+    fx = fx_of("tap 233 227")
+    e.check("app Colour: tapping the sphere sets the colour (one command)", sum('"color"' in f for f in fx) == 1, f"FX {fx}", "critical")
+    e.cmd("swipe 233 330 233 150 200"); e.cmd("ff 3500")  # past the "set" toast
+    e.shot("09_colour_bedside", "swipe up: the next light (Bedside, Tapo: whites only)")
+    seen = set()
+    for _ in range(8):
+        fx = fx_of("tap 233 227")
+        seen |= {"rgb" if '"rgb"' in f else "kelvin" for f in fx if '"color"' in f}
+        e.cmd("swipe %d %d %d %d" % SW["left"]); e.cmd("ff 200")
+    e.check("app Colour: a whites-only bulb is never sent a colour", seen == {"kelvin"}, f"sent: {sorted(seen)}", "critical")
+    e.cmd("button short"); e.cmd("ff 400")
+    e.check("app Colour: BOOT goes back to the light card", e.state()["screen"] == CTL, SCREENS[e.state()["screen"]], "major")
+    e.cmd("button long"); e.cmd("ff 300")
+    e.check("BOOT long press goes home from anywhere", e.state()["screen"] == HOME, SCREENS[e.state()["screen"]], "major")
 
     # ---------- 8b. album-art theme on Music ----------
     def play_px():

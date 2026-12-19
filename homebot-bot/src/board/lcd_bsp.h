@@ -34,6 +34,8 @@ void board_perf_take(board_perf_t *out);
 // True once after the touch driver forced a release because the panel stopped answering:
 // the read callback's caller should treat that release as cancelled (no tap, no scene).
 bool board_touch_take_cancel(void);
+// The BOOT key is down right now (GPIO0; debounce in the caller).
+bool board_boot_button(void);
 
 #ifdef __cplusplus
 }

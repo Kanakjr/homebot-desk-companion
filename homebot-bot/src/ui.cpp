@@ -38,6 +38,7 @@
 #include "fonts/hb_fonts.h"
 #include "cat.h"
 #include "face.h"
+#include "flick.h"
 #include "fast_ring.h"
 #include "movie.h"
 
@@ -187,6 +188,7 @@ static void compose_view() {
 static void render_all();
 
 static void command_power(HbEntity &e, bool on) {
+  if (hb_metered_only(e)) return;  // shown, never switched (HB_METERED_ONLY)
   Pending *p = pend_find(e.id, true);
   if (p) {
     p->inflight++;
@@ -200,6 +202,7 @@ static void command_power(HbEntity &e, bool on) {
 }
 
 static void command_brightness(HbEntity &e, int value) {
+  if (hb_metered_only(e)) return;
   Pending *p = pend_find(e.id, true);
   if (p) {
     p->inflight++;
@@ -213,6 +216,7 @@ static void command_brightness(HbEntity &e, int value) {
 }
 
 static void command_mode(HbEntity &e, const char *mode) {
+  if (hb_metered_only(e)) return;
   Pending *p = pend_find(e.id, true);
   if (p) {
     p->inflight++;
@@ -674,10 +678,11 @@ static struct { CtlKind kind; char id[48]; uint8_t off; } s_ctl[CTL_MAX];
 static int s_ctl_n, s_ctl_page;
 static lv_obj_t *ctl_light, *ctl_plugs, *ctl_air, *ctl_title, *ctl_kind, *ctl_dots, *ctl_empty;
 static Dial lt_dial;
-static lv_obj_t *lt_bulb, *lt_bulb_icon;
+static lv_obj_t *lt_bulb, *lt_bulb_icon, *lt_color;
+static void lt_color_cb(lv_event_t *);
 static BigNum lt_num;
 static char lt_sel[48] = "";
-static lv_obj_t *pl_row[PLUG_ROWS], *pl_name[PLUG_ROWS], *pl_state[PLUG_ROWS];
+static lv_obj_t *pl_row[PLUG_ROWS], *pl_name[PLUG_ROWS], *pl_state[PLUG_ROWS], *pl_icon[PLUG_ROWS];
 static char pl_id[PLUG_ROWS][48];
 static lv_obj_t *air_pm, *air_word, *air_env, *air_mode, *air_mode_text;
 static const char *FAN_MODES[] = {"auto", "silent", "favorite"};
@@ -765,7 +770,7 @@ static void pl_event_cb(lv_event_t *e) {
   const int row = (int)(intptr_t)lv_event_get_user_data(e);
   if (lv_event_get_code(e) != LV_EVENT_PRESSED) return hold_confirm_event(e);
   HbEntity *p = plug_at(row);
-  if (!p) return;
+  if (!p || hb_metered_only(*p)) return;  // metered-only: a read-out, no hold, no hint
   lv_point_t pt;
   lv_indev_get_point(lv_indev_get_act(), &pt);
   char label[24];  // "DESK OFF": which plug, and what will happen
@@ -805,6 +810,8 @@ static void render_controls() {
       lv_label_set_text(ctl_title, l ? l->name : "");
       lv_label_set_text(ctl_kind, "LIGHT");
       lv_obj_set_style_text_color(ctl_kind, C_AMBER, 0);
+      if (l && l->caps) lv_obj_clear_flag(lt_color, LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(lt_color, LV_OBJ_FLAG_HIDDEN);
       if (l && !lt_dial.dragging) {
         const int pct = pct_of(*l);
         dial_set(lt_dial, pct, l->on);
@@ -815,9 +822,7 @@ static void render_controls() {
     case CTL_PLUGS: {
       lv_obj_clear_flag(ctl_plugs, LV_OBJ_FLAG_HIDDEN);
       lv_label_set_text(ctl_title, "Plugs");
-      lv_label_set_text(ctl_kind, "HOLD TO SWITCH");
-      lv_obj_set_style_text_color(ctl_kind, C_MUTED, 0);
-      int row = 0, skip = s_ctl[s_ctl_page].off;
+      int row = 0, skip = s_ctl[s_ctl_page].off, switchable = 0;
       for (int i = 0; i < s_view.entity_count && row < PLUG_ROWS; i++) {
         const HbEntity &e = s_view.entities[i];
         if (e.kind != EntityKind::Switch || skip-- > 0) continue;
@@ -827,12 +832,21 @@ static void render_controls() {
         if (e.on && !isnan(e.power)) snprintf(st, sizeof st, "%.0f W", e.power);
         else snprintf(st, sizeof st, "%s", e.on ? "On" : "Off");
         lv_label_set_text(pl_state[row], st);
-        lv_obj_set_style_text_color(pl_state[row], e.on ? C_AMBER : C_MUTED, 0);
-        lv_obj_set_style_border_color(pl_row[row], e.on ? C_AMBER : C_CARD_HI, 0);
+        // metered-only (desk, workstation): a power read-out with a bolt, no border, not pressable
+        const bool ro = hb_metered_only(e);
+        switchable += !ro;
+        lv_label_set_text(pl_icon[row], ro ? ICON_BOLT : ICON_OUTLET);
+        lv_obj_set_style_text_color(pl_icon[row], ro ? C_RAM : C_MUTED, 0);
+        lv_obj_set_style_text_color(pl_state[row], ro ? C_TEXT : e.on ? C_AMBER : C_MUTED, 0);
+        lv_obj_set_style_border_color(pl_row[row], ro ? C_CARD : e.on ? C_AMBER : C_CARD_HI, 0);
+        if (ro) lv_obj_clear_flag(pl_row[row], LV_OBJ_FLAG_CLICKABLE);
+        else lv_obj_add_flag(pl_row[row], LV_OBJ_FLAG_CLICKABLE);
         lv_obj_clear_flag(pl_row[row], LV_OBJ_FLAG_HIDDEN);
         row++;
       }
       for (; row < PLUG_ROWS; row++) pl_id[row][0] = 0, lv_obj_add_flag(pl_row[row], LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(ctl_kind, switchable ? "HOLD TO SWITCH" : "POWER");
+      lv_obj_set_style_text_color(ctl_kind, switchable ? C_MUTED : C_RAM, 0);
       break;
     }
     case CTL_AIR: {
@@ -906,7 +920,10 @@ static void build_controls(lv_obj_t *t) {
   dial_build(lt_dial, ctl_light, C_AMBER, lt_dial_cb);
   lt_num = mk_bignum(ctl_light, C_TEXT, -24);
   lt_bulb = mk_round_btn(ctl_light, 84, C_CARD, ICON_LIGHTBULB, I_M, C_MUTED, 0, 72, lt_bulb_cb);  // 6.5 mm
-  lv_obj_set_ext_click_area(lt_bulb, 8);
+  lv_obj_set_ext_click_area(lt_bulb, 4);  // 92 px = 7.2 mm, edge to edge with the colour button
+  // colour: opens the Lights colour app (only for bulbs HomeBot can tune), in the ring's gap
+  lt_color = mk_round_btn(ctl_light, 72, C_CARD, ICON_TUNE, I_S, C_AMBER, 0, 164, lt_color_cb);
+  lv_obj_set_ext_click_area(lt_color, 10);
   lt_bulb_icon = lv_obj_get_child(lt_bulb, 0);
 
   // plugs: big full-width rows (crew-row sized), hold to switch
@@ -926,6 +943,7 @@ static void build_controls(lv_obj_t *t) {
     lv_obj_add_event_cb(r, pl_event_cb, LV_EVENT_ALL, (void *)(intptr_t)i);
     lv_obj_t *ic = mk_label(r, ICON_OUTLET, I_S, C_MUTED);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 16, 0);
+    pl_icon[i] = ic;
     pl_name[i] = mk_label(r, "", F_M, C_TEXT);
     lv_obj_set_style_max_width(pl_name[i], 180, 0);
     lv_label_set_long_mode(pl_name[i], LV_LABEL_LONG_DOT);
@@ -952,6 +970,161 @@ static void build_controls(lv_obj_t *t) {
   lv_obj_set_style_pad_hor(air_mode, 24, 0);
   lv_obj_align(air_mode, LV_ALIGN_CENTER, 0, 128);
 }
+
+// ======================================================================
+// Lights colour app (UI_COLOR): opened from a light card's palette button. One big glowing sphere
+// per preset; swipe left / right to browse, tap the sphere to set the light, swipe up / down for
+// the next colour-capable light. Whites for every tunable bulb, colours only where HomeBot can do
+// RGB (WiZ yes, Tapo no), so the optimistic UI never shows a colour the bulb won't take.
+// BOOT button or a swipe in from the left rim goes back to the light card.
+// ======================================================================
+
+static void open_screen(int s, int from_dx, int from_dy, bool anim);
+struct ColorPreset { const char *name; int kelvin; uint32_t rgb; };  // kelvin 0 = colour
+static const ColorPreset PRESETS[] = {
+    {"Candle", 2200, 0xFF8A2A},  {"Warm white", 2700, 0xFFB061}, {"Soft white", 3500, 0xFFD39C},
+    {"Neutral", 4500, 0xFFEACF}, {"Daylight", 6500, 0xDCE6FF},  {"Red", 0, 0xFF2A1A},
+    {"Amber", 0, 0xFF8A00},      {"Pink", 0, 0xFF4FA3},         {"Purple", 0, 0x9B5CFF},
+    {"Blue", 0, 0x2F6BFF},       {"Teal", 0, 0x00D1C1},         {"Green", 0, 0x2EE05A},
+};
+#define N_PRESETS (int)(sizeof PRESETS / sizeof PRESETS[0])
+static int s_col_idx = 1;
+static char s_col_light[48];
+static lv_obj_t *col_sphere, *col_prev, *col_next, *col_name, *col_title, *col_hint;
+
+static bool preset_ok(const HbEntity &l, int i) {
+  return PRESETS[i].kelvin ? (l.caps & HB_CAP_TEMP) : (l.caps & HB_CAP_RGB);
+}
+static HbEntity *color_light() { return entity_by_id(s_col_light); }
+static int preset_step(const HbEntity &l, int from, int step) {
+  for (int k = 1; k <= N_PRESETS; k++) {
+    const int i = ((from + step * k) % N_PRESETS + N_PRESETS) % N_PRESETS;
+    if (preset_ok(l, i)) return i;
+  }
+  return from;
+}
+
+// A lit sphere: concentric discs from a dim rim to a bright highlight up and to the left.
+static void sphere_draw(lv_draw_ctx_t *ctx, float cx, float cy, float r, uint32_t rgb, bool glow) {
+  const lv_color_t base = lv_color_hex(rgb), dark = lv_color_mix(base, lv_color_black(), 90),
+                   hi = lv_color_mix(lv_color_white(), base, 150);
+  if (glow)
+    for (int g = 3; g >= 1; g--) fast_ring_disc(ctx, cx, cy, r + g * 7, base, (lv_opa_t)(18 * (4 - g)));
+  const int N = 14;
+  for (int i = 0; i < N; i++) {
+    const float t = (float)i / N;
+    const float rr = r * (1.0f - 0.82f * t);
+    const lv_color_t c = t < 0.5f ? lv_color_mix(base, dark, (uint8_t)(255 * t * 2)) : lv_color_mix(hi, base, (uint8_t)(255 * (t - 0.5f) * 2));
+    fast_ring_disc(ctx, cx - r * 0.34f * t, cy - r * 0.34f * t, rr, c, LV_OPA_COVER);
+  }
+}
+
+static void col_sphere_draw_cb(lv_event_t *e) {
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  HbEntity *l = color_light();
+  int i = s_col_idx;
+  if (o == col_prev && l) i = preset_step(*l, s_col_idx, -1);
+  if (o == col_next && l) i = preset_step(*l, s_col_idx, 1);
+  const float r = (a.x2 - a.x1) / 2.0f - (o == col_sphere ? 22 : 0);
+  sphere_draw(lv_event_get_draw_ctx(e), (a.x1 + a.x2) / 2.0f, (a.y1 + a.y2) / 2.0f, r, PRESETS[i].rgb, o == col_sphere);
+}
+
+static void render_color() {
+  HbEntity *l = color_light();
+  if (!l || !col_sphere) return;
+  if (!preset_ok(*l, s_col_idx)) s_col_idx = preset_step(*l, s_col_idx, 1);
+  const ColorPreset &p = PRESETS[s_col_idx];
+  lv_label_set_text(col_title, l->name);
+  if (p.kelvin) lv_label_set_text_fmt(col_name, "%s \xC2\xB7 %dK", p.name, p.kelvin);
+  else lv_label_set_text(col_name, p.name);
+  lv_obj_set_style_text_color(col_name, lv_color_hex(p.rgb), 0);
+  int n = 0;
+  for (int i = 0; i < N_PRESETS; i++) n += preset_ok(*l, i);
+  lv_label_set_text(col_hint, n > 5 ? "TAP TO SET \xC2\xB7 COLOUR" : "TAP TO SET \xC2\xB7 WHITES");
+  lv_obj_invalidate(col_sphere);
+  lv_obj_invalidate(col_prev);
+  lv_obj_invalidate(col_next);
+}
+
+static void color_open(HbEntity *l) {
+  if (!l || !l->caps) return;
+  strlcpy(s_col_light, l->id, sizeof s_col_light);
+  // start on the preset nearest to what the bulb shows now
+  if (l->kelvin > 0) {
+    int best = 1, bd = 1 << 30;
+    for (int i = 0; i < N_PRESETS; i++)
+      if (PRESETS[i].kelvin && abs(PRESETS[i].kelvin - l->kelvin) < bd) bd = abs(PRESETS[i].kelvin - l->kelvin), best = i;
+    s_col_idx = best;
+  }
+  render_color();
+  open_screen(UI_COLOR, 70, 0, true);
+}
+
+static void color_swipe(bool next) {
+  HbEntity *l = color_light();
+  if (!l) return;
+  s_col_idx = preset_step(*l, s_col_idx, next ? 1 : -1);
+  render_color();
+}
+
+// Up / down: the next light that can change colour.
+static void color_target(int step) {
+  int idx[HB_MAX_ENTITIES], n = 0, cur = 0;
+  for (int i = 0; i < s_view.entity_count; i++) {
+    const HbEntity &e = s_view.entities[i];
+    if (e.kind != EntityKind::Light || !e.caps) continue;
+    if (!strcmp(e.id, s_col_light)) cur = n;
+    idx[n++] = i;
+  }
+  if (n < 2) return;
+  strlcpy(s_col_light, s_view.entities[idx[((cur + step) % n + n) % n]].id, sizeof s_col_light);
+  render_color();
+}
+
+static void col_apply_cb(lv_event_t *) {
+  HbEntity *l = color_light();
+  if (!l || hb_metered_only(*l)) return;
+  const ColorPreset &p = PRESETS[s_col_idx];
+  Pending *pd = pend_find(l->id, true);
+  if (pd) pd->inflight++, pd->on = true, pd->brightness = l->brightness > 0 ? l->brightness : l->bmax;
+  l->on = true;
+  if (p.kelvin) l->kelvin = p.kelvin;
+  hb_set_color(l->id, p.kelvin, p.rgb);
+  char b[48];
+  snprintf(b, sizeof b, "%s \xC2\xB7 %s", l->name, p.name);
+  show_toast(b, true, ICON_LIGHTBULB);
+}
+
+static void build_color(lv_obj_t *t) {
+  col_hint = mk_label(t, "", F_S, C_MUTED);
+  lv_obj_set_style_text_letter_space(col_hint, 1, 0);
+  lv_obj_align(col_hint, LV_ALIGN_CENTER, 0, -174);
+  col_title = mk_label(t, "", F_M, C_TEXT);
+  lv_obj_align(col_title, LV_ALIGN_CENTER, 0, -150);
+  for (lv_obj_t **o : {&col_prev, &col_next}) {
+    *o = mk_blank(t);
+    lv_obj_set_size(*o, 64, 64);
+    lv_obj_clear_flag(*o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(*o, col_sphere_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  }
+  lv_obj_align(col_prev, LV_ALIGN_CENTER, -178, -6);
+  lv_obj_align(col_next, LV_ALIGN_CENTER, 178, -6);
+  col_sphere = mk_blank(t);  // 230 px drawn, 186 px sphere: the whole middle is the tap target
+  lv_obj_set_size(col_sphere, 230, 230);
+  lv_obj_align(col_sphere, LV_ALIGN_CENTER, 0, -6);
+  lv_obj_set_style_radius(col_sphere, LV_RADIUS_CIRCLE, 0);
+  lv_obj_add_flag(col_sphere, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(col_sphere, col_sphere_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_add_event_cb(col_sphere, col_apply_cb, LV_EVENT_CLICKED, nullptr);
+  col_name = mk_label(t, "", F_L, C_TEXT);
+  lv_obj_align(col_name, LV_ALIGN_CENTER, 0, 142);
+  lv_obj_t *back = mk_label(t, ICON_LEFT, I_S, C_DIM);  // where the "back" swipe starts
+  lv_obj_align(back, LV_ALIGN_LEFT_MID, 14, 0);
+}
+
+static void lt_color_cb(lv_event_t *) { color_open(current_light()); }
 
 // ======================================================================
 // Music: same dial in cyan for the volume
@@ -1024,12 +1197,25 @@ static void md_play_cb(lv_event_t *) {
   md_pend_set(*m, playing ? "paused" : "playing", NAN);
 }
 
-static void md_skip_cb(lv_event_t *e) {
+static void md_skip(bool next) {
   HbMedia *m = media_sel();
   if (!m) return;
-  const bool next = (intptr_t)lv_event_get_user_data(e) > 0;
   hb_media(m->id, next ? "next" : "previous");
   show_toast(next ? "Next track" : "Previous track", true, next ? ICON_NEXT : ICON_PREV);
+}
+static void md_skip_cb(lv_event_t *e) { md_skip((intptr_t)lv_event_get_user_data(e) > 0); }
+
+// Volume in steps (swipe up / down in the Music app).
+static void md_vol_step(int delta) {
+  HbMedia *m = media_sel();
+  if (!m) return;
+  const int v0 = isnan(m->volume) ? 50 : (int)(m->volume * 100 + 0.5f);
+  const int v = LV_CLAMP(0, v0 + delta, 100);
+  hb_media(m->id, "volume_set", v / 100.0f);
+  md_pend_set(*m, nullptr, v / 100.0f);
+  char b[24];
+  snprintf(b, sizeof b, "Volume %d%%", v);
+  show_toast(b, true, ICON_VOLUME);
 }
 
 static void md_src_cb(lv_event_t *) {
@@ -1847,7 +2033,7 @@ static void finish_all_anims() {
 static void open_screen(int s, int from_dx, int from_dy, bool anim) {
   anim = anim && OVERLAY_ANIM;
   if (s <= UI_HOME || s >= UI_SCREEN_COUNT || s == s_screen || movie_active()) return;
-  if (s == UI_LIGHTS || s == UI_CLOCK) return;  // retired slots: empty containers
+  if (s == UI_CLOCK) return;  // retired slot: an empty container
   if (s != UI_MAC) hb_refresh();
   const int prev = s_screen;
   s_screen = s;
@@ -1914,9 +2100,25 @@ static struct {
   bool down;
   lv_point_t p0, p;
   uint32_t t0;
-  int screen0;   // screen when the finger went down; -1 = movie mode (it handles its own touches)
+  int screen0;   // screen when the finger went down; APP_MOVIE = the Cinema app
   bool moved, swipe, dial;
 } T;
+
+// ---------- apps vs cards ----------
+// Cards (Crew, Tiles, Home controls) are glances: a swipe across them goes home.
+// Apps (Cinema, Music, Lights colour) are immersive, like on a watch: every swipe belongs to the
+// app. Two ways out of an app, both universal: the BOOT button, or a swipe in from the left rim.
+#define APP_MOVIE 100
+#define EDGE_R 176      // a touch this far from the centre (within ~57 px / 4.4 mm of the rim) starts at the edge
+static bool is_app(int s) { return s == APP_MOVIE || s == UI_MUSIC || s == UI_COLOR; }
+static bool edge_back(lv_point_t p0, int dx, int dy) {
+  const float r0 = dist(p0.x - CX, p0.y - CY);
+  return r0 >= EDGE_R && p0.x < CX - 110 && dx >= SWIPE_EXIT_PX && dx > 2 * abs(dy);
+}
+static void color_open(HbEntity *l);
+static void color_swipe(bool next);
+static void color_target(int step);
+static void app_back();
 
 
 static void open_from_home(int s) {
@@ -1940,7 +2142,8 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     T.down = true;
     T.p0 = T.p = p;
     T.t0 = now;
-    T.screen0 = movie_active() ? -1 : s_screen;
+    T.screen0 = movie_active() ? APP_MOVIE : s_screen;
+    if (T.screen0 == APP_MOVIE) movie_touch_down();
     T.dial = (T.screen0 == UI_MUSIC && dial_grab(md_dial, p.x - CX, p.y - CY)) ||
              (T.screen0 == UI_CONTROLS && ctl_on_light() && dial_grab(lt_dial, p.x - CX, p.y - CY));
     s_last_touch = now;
@@ -1949,13 +2152,15 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
   if (down) {  // moving or holding
     T.p = p;
     s_last_touch = now;
-    if (T.screen0 < 0) return;
     const float d = dist(p.x - T.p0.x, p.y - T.p0.y);
     if (d > TAP_SLOP_PX) T.moved = true;
     if (!T.swipe && !T.dial && d > SWIPE_PX) {
       T.swipe = true;
       hold_confirm_cancel();  // a swipe is never a confirm-hold (LVGL stops sending PRESSING now)
-      if (s_indev) lv_indev_wait_release(s_indev);  // whatever was pressed gets PRESS_LOST, not a click
+      // In the Cinema app the seek ring is an LVGL arc that takes its own drags: a touch that
+      // starts on it is left alone (movie.cpp ignores drags that don't start at the knob).
+      const bool on_movie_ring = T.screen0 == APP_MOVIE && dist(T.p0.x - CX, T.p0.y - CY) > 180;
+      if (s_indev && !on_movie_ring) lv_indev_wait_release(s_indev);  // pressed object gets PRESS_LOST
     }
     return;
   }
@@ -1966,8 +2171,15 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     if (s_indev) lv_indev_wait_release(s_indev);
     return;
   }
-  if (T.screen0 < 0) return;
   const int dx = T.p.x - T.p0.x, dy = T.p.y - T.p0.y;
+  if (T.screen0 == APP_MOVIE) {
+    if (!T.swipe || !movie_active() || movie_ring_took_touch()) return;
+    if (edge_back(T.p0, dx, dy)) return movie_dismiss();
+    if (dist(dx, dy) < SWIPE_EXIT_PX) return;
+    if (abs(dx) >= abs(dy)) movie_swipe(dx < 0 ? MOVIE_LEFT : MOVIE_RIGHT);
+    else movie_swipe(dy < 0 ? MOVIE_UP : MOVIE_DOWN);
+    return;
+  }
   if (T.swipe && T.screen0 != UI_MAC && T.screen0 != UI_HOME) {
     // Leaving a card takes a deliberate swipe: a short wobble does nothing (the press is still
     // cancelled, so no button fires either).
@@ -1980,6 +2192,18 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
       const float radial = fabsf((dx * sx + dy * sy) / r0), tangential = fabsf((dx * sy - dy * sx) / r0);
       if (tangential > radial) return;
     }
+  }
+  if (T.swipe && is_app(T.screen0)) {
+    if (edge_back(T.p0, dx, dy)) return app_back();
+    if (T.screen0 == UI_MUSIC) {
+      // finger left = next track (the list moves on), right = previous; up / down = volume
+      if (abs(dx) >= abs(dy)) md_skip(dx < 0);
+      else md_vol_step(dy < 0 ? 10 : -10);
+    } else if (T.screen0 == UI_COLOR) {
+      if (abs(dx) >= abs(dy)) color_swipe(dx < 0);  // browse the colour spheres
+      else color_target(dy > 0 ? 1 : -1);          // which light
+    }
+    return;
   }
   if (T.swipe) {
     if (T.screen0 == UI_MAC) {
@@ -2017,6 +2241,57 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
   if (T.screen0 == UI_HOME && s_screen == UI_HOME && !T.moved) face_tap();
 }
 
+// ---------- back, the BOOT button and flicks ----------
+
+// One level up: an app goes to where it was opened from, a card goes home.
+static void app_back() {
+  if (movie_active()) return movie_dismiss();
+  if (s_screen == UI_COLOR) return open_screen(UI_CONTROLS, -70, 0, true);
+  if (s_screen != UI_MAC) open_screen(UI_MAC, 0, 0, false);
+}
+
+// BOOT key (GPIO0): short press = back, like a watch's back key; long press = home from anywhere
+// (it also leaves the Cinema app). On home, a short press goes back into a film that is still on
+// (the Cinema app was left with BOOT or the edge swipe); otherwise it just wakes the screen.
+#define BTN_LONG_MS 700
+static void button_tick_cb(lv_timer_t *) {
+  static uint8_t hist;          // last samples, 1 = down (20 ms apart: 3 in a row debounces)
+  static bool down, long_done;
+  static uint32_t down_at;
+  hist = (uint8_t)((hist << 1) | board_boot_button());
+  const uint32_t now = lv_tick_get();
+  if (!down && (hist & 7) == 7) {
+    down = true, long_done = false, down_at = now;
+    lv_disp_trig_activity(nullptr);
+    s_last_touch = now;
+  } else if (down && !long_done && now - down_at >= BTN_LONG_MS) {
+    long_done = true;
+    if (movie_active()) movie_dismiss();
+    if (s_screen != UI_MAC) open_screen(UI_MAC, 0, 0, false);
+    show_toast("Home", true, ICON_HOME);
+  } else if (down && (hist & 7) == 0) {
+    down = false;
+    if (!long_done && s_awake) {
+      if (s_screen == UI_MAC && !movie_active()) movie_resume();
+      else app_back();
+    }
+  }
+}
+
+// Double flicks (flick.h). App actions only: nothing here switches a light or a plug.
+void ui_flick(int dir) {
+  if (!s_awake) return;
+  s_last_touch = lv_tick_get();
+  if (movie_active()) {
+    if (dir == FLICK_UP) movie_skip();
+    else if (dir == FLICK_LEFT) movie_swipe(MOVIE_LEFT);
+    else if (dir == FLICK_RIGHT) movie_swipe(MOVIE_RIGHT);
+    return;
+  }
+  if (s_screen == UI_MUSIC && (dir == FLICK_LEFT || dir == FLICK_RIGHT)) return md_skip(dir == FLICK_RIGHT);
+  if (s_screen == UI_COLOR && (dir == FLICK_LEFT || dir == FLICK_RIGHT)) return color_swipe(dir == FLICK_RIGHT);
+}
+
 // ======================================================================
 // Screen power and the IMU
 // ======================================================================
@@ -2033,12 +2308,19 @@ static void imu_tick(bool screen_off) {
   float x, y, z;
   if (!imu_read(&x, &y, &z)) return;
   float jolt = fabsf(x - px) + fabsf(y - py) + fabsf(z - pz);
+  const float px0 = px, py0 = py;
   px = x, py = y, pz = z;
   if (!have_prev) {
     have_prev = true;
     return;
   }
-  if (!screen_off) face_imu(x, y, z, jolt);
+  if (!screen_off) {
+    face_imu(x, y, z, jolt);
+    float sx, sy;
+    face_screen_axes(x - px0, y - py0, &sx, &sy);
+    const int f = flick_feed(sx, sy, jolt, lv_tick_get());
+    if (f != FLICK_NONE) ui_flick(f);
+  }
   bool face_down = z * IMU_FACE_UP_Z < -0.75f;
   uint32_t now = lv_tick_get();
   if (face_down) {
@@ -2271,6 +2553,7 @@ void ui_init() {
   build_mac(ov[UI_MAC]);
   build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows
   build_controls(ov[UI_CONTROLS]);  // Home controls stack: lights, plugs, air (SWIPE DOWN)
+  build_color(ov[UI_COLOR]);        // Lights colour app (palette button on a light card)
   watch_tiles_build(ov[UI_TILES]);  // Dynamic Galaxy Watch-style Tile Carousel + Store (SWIPE RIGHT)
   watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, nullptr);
 
@@ -2301,6 +2584,7 @@ void ui_init() {
   lv_timer_t *clock = lv_timer_create(clock_tick_cb, 1000, nullptr);
   lv_timer_ready(clock);
   lv_timer_create(power_tick_cb, 100, nullptr);
+  lv_timer_create(button_tick_cb, 20, nullptr);
 
 #if !HB_HAS_SECRETS
   ui_on_status("No secrets.h", false);

@@ -36,6 +36,7 @@
 #include "chonk_popin.h"
 #include "companion_proto.h"
 #include "face.h"
+#include "flick.h"
 #include "movie.h"
 #include "ui.h"
 #include "watch_screens.h"
@@ -73,12 +74,19 @@ extern "C" void board_set_brightness(uint8_t v) {
   if (v != last) printf("BRIGHT %d\n", v), last = v;
 }
 extern "C" bool board_touch_take_cancel(void) { return false; }
+static bool g_boot_down;  // "button" command
+extern "C" bool board_boot_button(void) { return g_boot_down; }
 extern "C" bool board_lvgl_lock(int) { return true; }
 extern "C" void board_lvgl_unlock(void) {}
 extern "C" bool imu_init(void) { return false; }
 extern "C" bool imu_read(float *, float *, float *) { return false; }
 void hb_set_power(const HbEntity &e, bool on) { fx("{\"to\":\"homebot\",\"a\":\"power\",\"id\":\"%s\",\"on\":%s}", e.id, on ? "true" : "false"); ui_on_control_done(e.id, true); }
 void hb_set_light(const char *id, int b) { fx("{\"to\":\"homebot\",\"a\":\"light\",\"id\":\"%s\",\"brightness\":%d}", id, b); ui_on_control_done(id, true); }
+void hb_set_color(const char *id, int k, uint32_t rgb) {
+  if (k > 0) fx("{\"to\":\"homebot\",\"a\":\"color\",\"id\":\"%s\",\"kelvin\":%d}", id, k);
+  else fx("{\"to\":\"homebot\",\"a\":\"color\",\"id\":\"%s\",\"rgb\":\"#%06x\"}", id, (unsigned)rgb);
+  ui_on_control_done(id, true);
+}
 void hb_set_fan_mode(const char *id, const char *m) { fx("{\"to\":\"homebot\",\"a\":\"fan_mode\",\"id\":\"%s\",\"mode\":\"%s\"}", id, m); ui_on_control_done(id, true); }
 void hb_media(const char *id, const char *a, float v) { fx("{\"to\":\"homebot\",\"a\":\"media\",\"id\":\"%s\",\"cmd\":\"%s\",\"v\":%.2f}", id, a, isnan(v) ? -1.f : v); ui_on_control_done(id, true); }
 void hb_refresh() {}
@@ -172,9 +180,13 @@ static void scenario(const char *name) {
   s = HbSnapshot();
   if (strcmp(name, "empty")) {
     add(s, "light.bedside", "Bedside", EntityKind::Light, true, 72, 100, NAN);
+    s.entities[s.entity_count - 1].caps = HB_CAP_TEMP, s.entities[s.entity_count - 1].kelvin = 2500;  // Tapo L530
     add(s, "light.table_lamp", "Table Lamp", EntityKind::Light, false, 255, 255, NAN);
+    s.entities[s.entity_count - 1].caps = HB_CAP_TEMP | HB_CAP_RGB;  // WiZ RGBW
+    s.entities[s.entity_count - 1].kelvin = -1;
     add(s, "switch.workstation", "Workstation", EntityKind::Switch, true, -1, 255, 3.6f);
     add(s, "switch.desk", "Desk", EntityKind::Switch, true, -1, 255, 43.9f);
+    add(s, "switch.lamp_plug", "Lamp Plug", EntityKind::Switch, false, -1, 255, NAN);
     add(s, "fan.air_purifier", "Air Purifier", EntityKind::Fan, true, -1, 255, NAN, "auto");
     s.temperature = 27.3f, s.humidity = 62, s.pm25 = 12;
     HbMedia &m = s.media[s.media_count++];
@@ -327,6 +339,42 @@ static void command(char *line) {
   else if (!strcmp(cmd, "state")) print_state();
   else if (!strcmp(cmd, "targets")) print_targets();
   else if (!strcmp(cmd, "tapmap")) tapmap(a, n >= 3 && b > 0 ? b : 12, n >= 4 ? c : -1, n >= 5 && d > 0 ? d : 70);
+  else if (!strcmp(cmd, "button")) {  // button short|long|down|up: the BOOT key
+    char how[8] = "short";
+    sscanf(line, "%*s %7s", how);
+    if (!strcmp(how, "down")) g_boot_down = true;
+    else if (!strcmp(how, "up")) g_boot_down = false;
+    else {
+      g_boot_down = true;
+      pump(!strcmp(how, "long") ? 900 : 150);
+      g_boot_down = false;
+      pump(120);
+    }
+  } else if (!strcmp(cmd, "shake")) {  // shake left|right|up|down: a confirmed double flick
+    char dir[8] = "";
+    sscanf(line, "%*s %7s", dir);
+    const int f = !strcmp(dir, "left") ? FLICK_LEFT : !strcmp(dir, "right") ? FLICK_RIGHT
+                : !strcmp(dir, "up") ? FLICK_UP : !strcmp(dir, "down") ? FLICK_DOWN : FLICK_NONE;
+    if (f != FLICK_NONE) ui_flick(f);
+    pump(60);
+  }
+  else if (!strcmp(cmd, "dump")) {  // every visible label with its screen box (debugging)
+    struct D { static void walk(lv_obj_t *o, int depth, bool vis) {
+      vis = vis && !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+      if (!vis) return;
+      if (lv_obj_check_type(o, &lv_label_class))
+        printf("DUMP %d %d,%d-%d,%d %s\n", depth, o->coords.x1, o->coords.y1, o->coords.x2, o->coords.y2, lv_label_get_text(o));
+      for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) walk(lv_obj_get_child(o, i), depth + 1, vis);
+    } };
+    D::walk(lv_scr_act(), 0, true);
+    D::walk(lv_layer_top(), 0, true);
+    fflush(stdout);
+  }
+  else if (!strcmp(cmd, "redraw")) {  // force a full-screen redraw (stale-draw check)
+    lv_obj_invalidate(lv_scr_act());
+    lv_obj_invalidate(lv_layer_top());
+    pump(40);
+  }
   else if (!strcmp(cmd, "quit")) exit(0);
   else printf("LOG unknown command: %s\n", cmd);
 }

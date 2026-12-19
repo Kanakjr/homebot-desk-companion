@@ -2,7 +2,7 @@
 """A stand-in cinema player for testing: plays a made-up film and obeys the board.
 
 Connects to the companion as role "cinema", reports now-playing every 5 s and on every change,
-and handles pause / resume / seek / setVolume / next like the real player plugin does.
+and handles pause / resume / seek / setVolume / next / key (C = subtitles) like the real player does.
 
     python3 fake_player.py [--host 127.0.0.1] [--port 8345] [--title "..."] [--minutes 128] [--at 0]
                            [--for SECONDS]
@@ -26,6 +26,13 @@ async def run(a):
     send({"t": "hello", "role": "cinema", "token": token})
     st = {"pos": a.at * 60.0, "playing": True, "vol": 80, "at": time.monotonic(), "ep": 1}
     dur = a.minutes * 60.0
+    # skip markers like the real player's "skip" plugin: --intro 60:90 [--recap 5:40]
+    seg = []
+    for typ, spec in (("recap", a.recap), ("intro", a.intro)):
+        if spec:
+            s0, s1 = (float(x) for x in spec.split(":"))
+            seg.append({"type": typ, "start": s0, "end": s1})
+    st["subs"] = False
 
     def pos():
         p = st["pos"] + (time.monotonic() - st["at"] if st["playing"] else 0)
@@ -36,7 +43,8 @@ async def run(a):
         title = a.title if not a.series else f"{a.title}"
         send({"t": "np", "title": title, "sub": f"S1 E{st['ep']}" if a.series else "2026",
               "kind": "episode" if a.series else "movie", "dur": dur, "pos": round(st["pos"], 1),
-              "state": "playing" if st["playing"] else "paused", "vol": st["vol"], "target": "Fake player"})
+              "state": "playing" if st["playing"] else "paused", "vol": st["vol"], "target": "Fake player",
+              "seg": seg})
 
     report()
     end = time.monotonic() + a.for_s if a.for_s else None
@@ -74,6 +82,9 @@ async def run(a):
                 st["pos"] = max(0, min(dur, p["timeMs"] / 1000))
             elif act == "setVolume" and isinstance(p.get("volume"), (int, float)):
                 st["vol"] = int(p["volume"])
+            elif act == "key" and str(p.get("key", "")).lower() == "c":
+                st["subs"] = not st["subs"]
+                print("subtitles", "on" if st["subs"] else "off", flush=True)
             elif act == "next":
                 st["ep"] += 1
                 st["pos"] = 0
@@ -94,6 +105,8 @@ def main():
     ap.add_argument("--minutes", type=float, default=128)
     ap.add_argument("--at", type=float, default=0, help="start position in minutes")
     ap.add_argument("--series", action="store_true")
+    ap.add_argument("--intro", default="", help="intro marker START:END in seconds, e.g. 60:90")
+    ap.add_argument("--recap", default="", help="recap marker START:END in seconds")
     ap.add_argument("--for", dest="for_s", type=float, default=0, help="stop after this many seconds (0 = run)")
     asyncio.run(run(ap.parse_args()))
 

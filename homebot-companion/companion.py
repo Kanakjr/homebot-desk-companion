@@ -10,16 +10,17 @@ who they are in their first line:
 The board token and the cinema token are separate and only work here, so the board no longer
 needs HomeBot's all-powerful API key for movie mode.
 
-  cinema -> hub   {"t": "np", "title", "sub", "kind", "poster", "dur", "pos", "state", "vol", "target"}
+  cinema -> hub   {"t": "np", "title", "sub", "kind", "poster", "dur", "pos", "state", "vol", "target",
+                   "seg": [{"type": "intro" | "recap" | "credits", "start", "end"}]}   (skip markers, seconds)
                   {"t": "np", "state": "idle"}            (nothing playing)
   hub -> board    the same "np" (on change) and {"t": "tick", "pos", "state"} every 5 s,
                   {"t": "mood", "mood", "hold"}, {"t": "ping"},
                   {"t": "sys", "cpu", "ram", "disk", "therm"} every 5 s (Mac health, for the board's rings),
                   {"t": "theme", "accent", "accent2"} on a new Spotify cover (theme.py; accent null = default)
-  board -> hub    {"t": "cmd", "a": "toggle" | "play" | "pause" | "seek" | "seek_rel" | "vol" | "next", "v": n}
+  board -> hub    {"t": "cmd", "a": "toggle" | "play" | "pause" | "seek" | "seek_rel" | "vol" | "next" | "subs", "v": n}
                   {"t": "amb", "preset": "movie" | "pause" | "bright" | "off"}, {"t": "event", "e": "pet"},
                   {"t": "pong"}
-  hub -> cinema   {"t": "cmd", "action": "pause" | "resume" | "seek" | "setVolume" | "next", "payload": {...}}
+  hub -> cinema   {"t": "cmd", "action": "pause" | "resume" | "seek" | "setVolume" | "next" | "key", "payload": {...}}
 
 Ambience (room lights through HomeBot) follows playback: dim on play, a little up on pause,
 back up at the end. It is OFF by default and only logs what it would do until AMBIENCE=on and
@@ -72,6 +73,23 @@ def load_env(path):
         pass
     return env
 
+
+
+SEG_TYPES = ("intro", "recap", "credits")
+
+
+def clean_segments(seg):
+    """Skip segments from the cinema player: at most 4 {type, start, end} with sane numbers."""
+    out = []
+    for s in seg if isinstance(seg, list) else []:
+        if not isinstance(s, dict) or s.get("type") not in SEG_TYPES:
+            continue
+        a, b = s.get("start"), s.get("end")
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and 0 <= a < b <= 6 * 3600:
+            out.append({"type": s["type"], "start": round(float(a), 1), "end": round(float(b), 1)})
+        if len(out) == 4:
+            break
+    return out
 
 class Config:
     def __init__(self, env):
@@ -278,8 +296,11 @@ class Hub:
                 v = msg.get(k)
                 if isinstance(v, (int, float)) and v >= 0:
                     np[k] = round(float(v), 1)
+            seg = clean_segments(msg.get("seg"))
+            if seg:
+                np["seg"] = seg
         self.np, self.np_at = np, time.monotonic()
-        changed = any(prev.get(k) != np.get(k) for k in ("state", "title", "sub", "dur", "vol"))
+        changed = any(prev.get(k) != np.get(k) for k in ("state", "title", "sub", "dur", "vol", "seg"))
         jumped = abs((prev.get("pos") or 0) - (np.get("pos") or 0)) > 15
         if changed or jumped:
             await self.broadcast_boards(np)
@@ -340,6 +361,8 @@ class Hub:
                 await self.set_np({**self.np, "pos": self.position(), "vol": vol})
         elif a == "next":
             await self.to_cinema("next")
+        elif a == "subs":  # toggle subtitles: the player's own "C" shortcut, nothing else
+            await self.to_cinema("key", {"key": "c"})
         else:
             log.info("board: unknown cmd %r", msg)
 

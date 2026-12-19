@@ -32,6 +32,72 @@ orphaned screens.
 The firmware still compiles (`arduino-cli`, ESP32-S3, 62 % flash), and the simulator's
 partial-refresh check is still at 0 mismatches.
 
+## Pass 3: apps, the BOOT button, Cinema skip intro, light colours
+
+**5 of 70 checks fail**: the same five as in pass 2. Every new check passes (metered-only, the
+apps, BOOT, flicks, colour capability, and a stale-draw check that compares a screen with a full
+redraw).
+
+### Gesture model: cards and apps
+
+This copies the Galaxy Watch pattern: a hardware back key, plus swipe-in-from-the-edge as the
+touch fallback, and an app keeps its swipes for itself. Here:
+
+- **Cards** are glances: Crew, Tiles, Home controls. A swipe across a card goes home, as before.
+- **Apps** are immersive: **Cinema** (movie mode), **Music**, and the new **Lights colour** page.
+  Every swipe belongs to the app. There are two ways out, and both work in every app:
+  - the **BOOT button** (GPIO0, the key that isn't RESET). A short press goes back one level;
+    holding it 0.7 s goes home from anywhere. The 1.43 has no other usable key: RESET resets the
+    chip, and the PWR key exists only on the 1.43C.
+  - a **swipe in from the left rim**: start within 57 px (4.4 mm) of the left edge and move right.
+    The same swipe starting mid-screen is the app's own gesture ("previous track").
+
+| App | ← finger left | → finger right | ↑ finger up | ↓ finger down | tap |
+|---|---|---|---|---|---|
+| Cinema | −10 s | +30 s | subtitles on/off (the player's C key) | ring: volume ↔ progress | centre = play/pause; **SKIP INTRO** while a marker plays |
+| Music | next track | previous track | volume +10 | volume −10 | as before |
+| Lights colour | next sphere | previous sphere | previous light | next light | sphere = set it |
+
+- **Double flicks** (`src/flick.{h,cpp}`, Arduino-free). Jerk the board along one axis, back, and
+  again within 0.9 s. A single bump is ignored. Flicks only drive app actions and never switch
+  hardware: in Cinema, up = skip and left/right = seek; in Music, left/right = track; in Colour,
+  browse. The direction sign (`FLICK_SIGN`) and the threshold are untested on the real board, so
+  they need tuning there.
+- **Cinema skip intro.** The cinema `skip` plugin's markers (intro / recap / credits) travel in
+  `np.seg`. While one plays, a 240 × 96 px (18.7 × 7.5 mm) **SKIP INTRO / SKIP RECAP** button covers
+  the cat: the biggest target on the board. A tap seeks to the marker's end. On an episode, credits
+  become **NEXT EPISODE**. A skipped marker doesn't come back.
+- **Lights colour.** The palette button under the bulb (72 px, shown only for tunable bulbs) opens
+  one big lit sphere per preset: Candle 2200 K, Warm 2700 K, Soft 3500 K, Neutral 4500 K,
+  Daylight 6500 K, then red, amber, pink, purple, blue, teal and green. Colours appear only where
+  HomeBot can do RGB (the WiZ lamp), and whites only for the Tapo bulb. The check "a whites-only bulb is
+  never sent a colour" enforces it. Spheres are drawn as 14 offset discs, because LVGL 8 has no
+  radial gradient.
+- **Getting back into a film.** After BOOT or the edge swipe, the film plays on and the board shows
+  home. A short BOOT press on home goes back into the Cinema app. A new film or a state change
+  (pause/play) also brings it back.
+- **Test harness fix.** `live.py`'s `/cmd` doesn't wait, so a screenshot taken right after
+  `ff 1200` could catch an older frame. That's how one run seemed to show a half-drawn light card.
+  `Emu.shot` and `frame_image` now sync on `state` first. New emulator commands: `button
+  short|long|down|up`, `shake left|right|up|down`, `redraw`, and `dump` (visible labels with their
+  boxes).
+- **Desk and Workstation are read-only** (`HB_METERED_ONLY` in `config.h`, exact switch ids). Their
+  rows show a bolt and the watts, but they have no control. `hb_set_power` also refuses them, so no
+  other screen can switch them either.
+
+| Cinema, intro playing | Light card | Colour: Table Lamp | Colour: Bedside (whites) |
+|---|---|---|---|
+| ![](after/09_movie_skip_intro.png) | ![](after/09_light_card_colour_btn.png) | ![](after/09_colour_red.png) | ![](after/09_colour_bedside.png) |
+
+### Cinema took ~25 s to give the screen back
+
+When the Cinema page closes, the `remote` plugin drops its SSE stream, but it keeps the target
+`online` for 45 s with its last state, "playing". The companion bridge waited for `STALE_MS` (20 s)
+plus a 5 s sweep. The bridge now drops a playing target after 12 s, sweeps every 2 s, and drops a
+target at once if it reports `connected: false`. The real fix is one line in the cinema repo:
+`remote` should report `connected` (or set `state: idle` on disconnect). The board itself leaves
+movie mode on the first `idle`.
+
 ## Pass 2: scenes out, Home controls in, album-art themes
 
 Following the owner's input: the scenes (WORK / MOVIE / SLEEP / AIR) weren't being used, and Pet

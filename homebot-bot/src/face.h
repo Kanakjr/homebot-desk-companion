@@ -32,6 +32,8 @@ void face_set_visible(bool visible);
 // Latest accelerometer sample in g (from ui.cpp's IMU tick, ~10 Hz) and the jolt since the
 // previous sample (sum of |delta| per axis).
 void face_imu(float x, float y, float z, float jolt);
+// Board axes to screen axes (+x right, +y down), the same transform the eyes use.
+void face_screen_axes(float x, float y, float *sx, float *sy);
 
 // Screen power: off (face-down or timeout) closes the eyes; back on plays a wake-up stretch.
 void face_on_sleep();

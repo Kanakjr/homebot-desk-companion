@@ -7,7 +7,7 @@
 #include "board/lcd_bsp.h"
 #include "board/imu.h"
 
-enum class JobType : uint8_t { Refresh, LoadActions, SetPower, SetLight, SetFanMode, Media, RunAction, Chat };
+enum class JobType : uint8_t { Refresh, LoadActions, SetPower, SetLight, SetFanMode, Media, RunAction, Chat, SetColor };
 
 struct HbJob {
   JobType type;
@@ -15,6 +15,7 @@ struct HbJob {
   char id[48];
   int value;       // SetPower: 0/1, SetLight: brightness (0 = off), Media: volume x1000 (-1 = none)
   bool flag;       // RunAction: is_scene
+  uint32_t rgb;    // SetColor (value = kelvin, 0 = use rgb)
   char text[200];  // Chat message / fan mode
 };
 
@@ -85,6 +86,22 @@ static void parse_domain(JsonArrayConst list, EntityKind kind) {
     d.power = e["power"].is<float>() ? e["power"].as<float>() : NAN;
     copy_str(d.mode, sizeof d.mode, e["attributes"]["mode"] | "");
     if (kind == EntityKind::Fan && e["pm25"].is<int>()) s_snap.pm25 = e["pm25"].as<int>();
+    // Colour: only offer what HomeBot can actually do for this bulb (Tapo: temperature only).
+    d.caps = 0;
+    d.kelvin = -1;
+    if (kind == EntityKind::Light) {
+      JsonObjectConst a = e["attributes"];
+      for (const char *k : {"color_temp_kelvin", "colortemp", "color_temp"}) {
+        if (a[k].isUnbound()) continue;
+        d.caps |= HB_CAP_TEMP;
+        if (a[k].is<int>() && d.kelvin < 0) d.kelvin = a[k].as<int>();
+      }
+      for (JsonVariantConst f : a["supported_features"].as<JsonArrayConst>()) {
+        const char *s = f | "";
+        if (!strcmp(s, "rgb")) d.caps |= HB_CAP_RGB;
+        if (!strcmp(s, "color_temp")) d.caps |= HB_CAP_TEMP;
+      }
+    }
   }
 }
 
@@ -118,6 +135,10 @@ static void job_refresh(HTTPClient &http) {
     f["attributes"]["media_artist"] = true;
     f["attributes"]["volume_level"] = true;
     f["attributes"]["open"] = true;
+    f["attributes"]["color_temp"] = true;          // Tapo: kelvin
+    f["attributes"]["color_temp_kelvin"] = true;   // WiZ
+    f["attributes"]["colortemp"] = true;
+    f["attributes"]["supported_features"] = true;  // WiZ: ["brightness", "color_temp", "rgb"]
   }
   JsonDocument doc;
   if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
@@ -245,6 +266,16 @@ static void job_control(HTTPClient &http, const HbJob &j) {
       path += "/light";
       req["state"] = j.value > 0 ? "on" : "off";
       if (j.value > 0) req["brightness"] = j.value;  // already on the device's own scale
+      break;
+    case JobType::SetColor:
+      path += "/light";
+      req["state"] = "on";
+      if (j.value > 0) {
+        req["color_temp_kelvin"] = j.value;
+      } else {
+        JsonArray c = req["rgb_color"].to<JsonArray>();
+        c.add((j.rgb >> 16) & 255), c.add((j.rgb >> 8) & 255), c.add(j.rgb & 255);
+      }
       break;
     case JobType::SetFanMode:
       path += "/climate";
@@ -434,6 +465,10 @@ static void post_control(const HbJob &j) {
 }
 
 void hb_set_power(const HbEntity &e, bool on) {
+  if (hb_metered_only(e)) {  // never, from any screen: see HB_METERED_ONLY
+    Serial.printf("[hb] refused power %s: metered-only\n", e.id);
+    return;
+  }
   HbJob j = make_job(JobType::SetPower, e.id);
   j.kind = e.kind;
   j.value = on;
@@ -444,6 +479,14 @@ void hb_set_light(const char *id, int brightness) {
   HbJob j = make_job(JobType::SetLight, id);
   j.kind = EntityKind::Light;
   j.value = brightness;
+  post_control(j);
+}
+
+void hb_set_color(const char *id, int kelvin, uint32_t rgb) {
+  HbJob j = make_job(JobType::SetColor, id);
+  j.kind = EntityKind::Light;
+  j.value = kelvin;
+  j.rgb = rgb;
   post_control(j);
 }
 

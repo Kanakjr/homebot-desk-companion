@@ -57,6 +57,15 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
 // is showing something that changes, up to this long, then goes home anyway (AMOLED burn-in).
 #define HB_LIVE_RETURN_MS     600000
 
+// Metered-only devices: the board shows their power draw but NEVER switches them (the Mac mini
+// and the desk run off these plugs; turning one off from a 36 mm screen is never what you want).
+// Exact HomeBot entity ids (switches only), comma separated. Exact on purpose: a substring like
+// "desk" would also catch a future "light.desk_lamp" and make it silently undimmable.
+// Enforced twice: the UI draws them without a control, and hb_set_power refuses them.
+#ifndef HB_METERED_ONLY
+#define HB_METERED_ONLY "switch.workstation,switch.desk"
+#endif
+
 #define HB_MAX_ENTITIES 24
 #define HB_MAX_ACTIONS  16
 #define HB_MAX_MEDIA    6

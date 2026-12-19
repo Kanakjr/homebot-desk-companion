@@ -28,9 +28,10 @@ void ui_on_tile(const TileData &tile);
 bool ui_is_awake();
 
 // Screens: Watch OS layout (Crew up, Music left, Home controls down, Tile Carousel right).
-// UI_LIGHTS and UI_CLOCK are retired (the scene dials); the slots stay so screen numbers in tools
-// and logs don't shift. UI_CONTROLS is the Home controls stack (swipe down from home).
-enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_CONTROLS, UI_TILES, UI_SCREEN_COUNT };
+// UI_CLOCK is retired (the scene action wheel); the slot stays so screen numbers in tools and logs
+// don't shift. UI_CONTROLS is the Home controls stack (swipe down from home). UI_COLOR (the old
+// Room slot) is the Lights colour app, opened from a light card.
+enum UiScreen { UI_HOME, UI_COLOR, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_CONTROLS, UI_TILES, UI_SCREEN_COUNT };
 
 // Benchmark / simulator helpers (lock held by caller).
 void ui_bench_goto(int screen);      // animated, like a swipe
@@ -40,3 +41,5 @@ int ui_current_screen();             // the UiScreen on display (simulator / tes
 void ui_controls_goto(int page);     // Home controls stack: jump to a card
 int ui_controls_page();
 int ui_controls_count();
+// A confirmed double flick (flick.h); the emulator calls it for "shake left" and so on.
+void ui_flick(int dir);
