@@ -3,6 +3,7 @@
 Always exits 0 within 1 s so Claude Code is never slowed down.
 """
 import http.client
+import json
 import os
 import sys
 
@@ -29,6 +30,16 @@ def main():
         raw = sys.stdin.buffer.read(65536)
         if not raw:
             return
+        # Which app runs this session (macOS sets __CFBundleIdentifier for processes an app starts), so
+        # the board's "needs you" tap can bring that exact app forward. Focus only, never input.
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                obj["_term_bundle"] = os.environ.get("__CFBundleIdentifier", "")[:80]
+                obj["_term_program"] = os.environ.get("TERM_PROGRAM", "")[:40]
+                raw = json.dumps(obj).encode()
+        except ValueError:
+            pass
         env = read_env(ENV_PATH)
         port = int(os.environ.get("COMPANION_HOOK_PORT", env.get("COMPANION_HOOK_PORT", "8346")))
         token = os.environ.get("COMPANION_HOOK_TOKEN", env.get("COMPANION_HOOK_TOKEN", ""))

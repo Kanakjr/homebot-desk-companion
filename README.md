@@ -10,6 +10,35 @@ A round **466×466 AMOLED** desk companion built like a **Samsung Galaxy Watch**
 > - [`homebot-bot/docs/ui-v2/deck-scratchpad.html`](homebot-bot/docs/ui-v2/deck-scratchpad.html) — 1:1 scaled (466×466) cross-map & glyph safety auditor
 > - [`homebot-bot/docs/ui-v2/variations.html`](homebot-bot/docs/ui-v2/variations.html) — 5×4 Pixel-Block LED variations studio
 
+## Build your own
+
+**Install from your browser: [kanakjr.github.io/homebot-desk-companion](https://kanakjr.github.io/homebot-desk-companion/)** (Chrome or Edge on a desktop).
+
+1. Get a [Waveshare ESP32-S3-Touch-AMOLED-1.43](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.43) and a USB-C data cable.
+2. Click **Install on your board**. The installer flashes the firmware and then asks for your 2.4 GHz Wi-Fi ([Improv](https://www.improv-wifi.com/)).
+3. Open `http://homebot-bot.local` (or the address the installer shows) to set your HomeBot server, the Mac companion token, time zone and an admin password.
+
+With nothing configured the board runs **demo mode** (sample lights, music, Mac stats and an agent), so every screen works out of the box.
+
+| | |
+|---|---|
+| **Setup network** | No Wi-Fi yet, or **BOOT held 5 s**: the board opens `HomeBot-Setup-XXXX` (WPA2, password and QR on screen) and a settings page at `192.168.4.1` for 10 minutes. |
+| **Settings page** | `homebot-bot.local`. Saved keys, tokens and passwords are write-only. Once a secret is saved, the page needs the admin password (user `admin`) or the setup window above. |
+| **Updates** | Install again from the site (keeps settings), upload a `.bin` on the settings page, or ArduinoOTA with the admin password (off until one is set). |
+| **From source** | `cd homebot-bot && make deps && make build PUBLIC=1` builds the same image as the site; `make secrets && make flash` builds one with your values compiled in. `make web` produces the flasher files. |
+
+### HomeBot server
+
+The board talks to a small REST API on your network (`X-API-Key` header). Anything that serves these routes works:
+
+| Route | Used for |
+|---|---|
+| `GET /api/entities` | `{"domains": {"light": {"entities": [...]}, "switch": ..., "fan": ..., "sensor": ..., "media_player": ...}}`, Home Assistant style `entity_id`, `state`, `attributes` |
+| `POST /api/entities/{id}/light` | `{"state": "on", "brightness": n, "color_temp_kelvin": k \| "rgb_color": [r,g,b]}` |
+| `POST /api/entities/{id}/action` | `{"action": "turn_on" \| "turn_off" \| "media_play" ..., "params": {...}}` |
+| `POST /api/entities/{id}/climate` | `{"mode": "auto"}` (air purifier fan modes) |
+| `GET /api/scenes`, `GET /api/skills`, `POST /api/chat` | Scene wheel, skills and the assistant (optional) |
+
 ---
 
 ## Screen Gallery

@@ -8,11 +8,15 @@ struct WifiCredential {
 };
 #endif
 
-#if __has_include("../secrets.h")
+// HB_PUBLIC_BUILD (make build PUBLIC=1, the web flasher image): never read secrets.h, even if one is
+// on this machine. Everything comes from the setup page / Improv at runtime.
+#if __has_include("../secrets.h") && !defined(HB_PUBLIC_BUILD)
 #include "../secrets.h"
 #define HB_HAS_SECRETS 1
 #else
+#ifndef HB_PUBLIC_BUILD
 #warning "secrets.h not found: building with placeholder values from secrets.example.h (run `make secrets`)"
+#endif
 #include "../secrets.example.h"
 #define HB_HAS_SECRETS 0
 #endif
@@ -32,6 +36,9 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
 #define WIFI_NETWORKS_COUNT 0
 #endif
 #endif
+
+// Firmware version: shown on the settings page, sent to Improv and the companion, matched by the web flasher.
+#define HB_FW_VERSION "2.4.0"
 
 // Session id for /api/chat so the bot's conversation stays separate from the dashboard's.
 #define HB_CHAT_SESSION "homebot-bot"

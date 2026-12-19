@@ -538,9 +538,27 @@ def run(url, out):
     fx = fx_of("swipe 233 330 233 150 200")
     e.check("app Cinema: swipe up toggles subtitles", any('"subs"' in f for f in fx), f"FX {fx}", "major")
     fx = fx_of("swipe %d %d %d %d" % SW["left"])
-    e.check("app Cinema: swipe left seeks back 10 s", any('seek_rel' in f and "-10" in f for f in fx), f"FX {fx}", "major")
+    e.check("app Cinema: swipe left does not seek (no seek controls on the board) and stays in the film",
+            not any('seek' in f for f in fx) and e.state().get("movie") is True, f"FX {fx}", "major")
     fx = fx_of("shake right")
-    e.check("app Cinema: a double flick right seeks +30 s", any('seek_rel' in f and "30" in f for f in fx), f"FX {fx}", "minor")
+    e.check("app Cinema: a double flick right does not seek", not any('seek' in f for f in fx), f"FX {fx}", "minor")
+    e.shot("09_movie_no_seek", "Cinema without the -10 / +30 buttons")
+    # double tap on the cat: lights scene (Bedside 72/100 is on in the mock home -> 20), again -> back to 72
+    e.cmd("scenario home"); e.cmd("ff 200")
+    fx = fx_of("tap 233 229 60", "tap 233 229 60")
+    e.check("app Cinema: double-tap the cat dims the lights that are on to 20%",
+            any('"light"' in f and "light.bedside" in f and '"brightness":20' in f for f in fx)
+            and not any('"pause"' in f for f in fx), f"FX {fx}", "critical")
+    e.check("app Cinema: the lights scene never touches plugs or metered devices",
+            not any('"power"' in f for f in fx), f"FX {fx}", "critical")
+    e.shot("09_movie_lights_scene", "double-tap: lights to 20%")
+    fx = fx_of("ff 900", "tap 233 229 60", "tap 233 229 60")
+    e.check("app Cinema: double-tap again puts the lights back as they were",
+            any("light.bedside" in f and '"brightness":72' in f for f in fx), f"FX {fx}", "critical")
+    fx = fx_of("ff 900", "tap 233 229 60", "ff 600")
+    e.check("app Cinema: a single tap on the cat still pauses (after the double-tap window)",
+            any('"pause"' in f for f in fx), f"FX {fx}", "major")
+    fx_of("ff 900", "tap 233 229 60", "ff 600")  # play again
     e.cmd("button short"); e.cmd("ff 400")
     st = e.state()
     e.check("app Cinema: BOOT leaves the app to home while the film plays on", st["screen"] == HOME and not st.get("movie"),
@@ -551,6 +569,42 @@ def run(url, out):
     e.cmd("swipe 50 233 300 240 220"); e.cmd("ff 400")
     e.check("app Cinema: a swipe in from the left rim leaves it too", e.state().get("movie") is False,
             json.dumps({"movie": e.state().get("movie")}), "major")
+    # the film ends while dimmed: lights come back by themselves
+    e.cmd("button short"); e.cmd("ff 900"); fx_of("tap 233 229 60", "tap 233 229 60")
+    mark = e.log_mark()
+    e.fixture("movie_stop"); e.cmd("ff 300"); time.sleep(0.3)
+    fx = [f for f in e.fx_since(mark) if "light.bedside" in f]
+    e.check("app Cinema: when the film ends the dimmed lights are restored", any('"brightness":72' in f for f in fx), f"FX {fx}", "major")
+    # ---------- needs-you: an agent waits (fixture "agents": homebot-bot is waiting) ----------
+    e.fixture("agents"); e.home(); e.cmd("ff 1500")
+    e.shot("10_needs_you", "home while an agent waits: pulsing 'needs you' pill")
+    fx = fx_of("tap 233 339")
+    e.check("needs-you: tapping the pill brings the waiting session forward (focus only)",
+            any('"focus_session"' in f and '"s1"' in f for f in fx), f"FX {fx}", "critical")
+    e.check("needs-you: nothing is approved or sent besides focus", all('focus_session' in f or '"seen"' in f for f in fx),
+            f"FX {fx}", "critical")
+    fx = fx_of("button short")
+    e.check("needs-you: BOOT on home focuses the waiting agent when no film is on",
+            any('"focus_session"' in f for f in fx), f"FX {fx}", "major")
+    e.fixture("popin_waiting"); e.cmd("ff 600")
+    e.shot("10_popin_waiting", "the 'wants input' pop-in")
+    fx = fx_of("tap 233 357")
+    e.check("needs-you: tapping the 'wants input' pop-in focuses that session too",
+            any('"focus_session"' in f and '"s1"' in f for f in fx), f"FX {fx}", "major")
+    e.cmd("ff 800")
+    # ---------- setup: overlay, BOOT 5 s, demo data ----------
+    e.cmd("setup_screen show")
+    e.shot("11_setup_screen", "setup: join the board's Wi-Fi by QR, then open the page")
+    e.check("setup: the overlay shows", e.state().get("setup_screen") is True, "", "major")
+    e.cmd("tap 233 403"); e.cmd("ff 200")
+    e.check("setup: 'Later' closes it", e.state().get("setup_screen") is False, "", "major")
+    e.home(); e.cmd("button down"); e.cmd("ff 5400"); e.cmd("button up"); e.cmd("ff 200")
+    e.check("setup: holding BOOT for 5 s asks for setup mode", e.state().get("setup_requested") is True, "", "major")
+    e.cmd("scenario demo"); e.cmd("demo_tick 70000"); e.home(); e.cmd("ff 800")
+    e.shot("11_demo_home", "demo mode (fresh board, nothing configured): sample data")
+    e.cmd(f"goto {CTL}"); e.cmd("tile 0"); e.cmd("ff 1200")
+    e.shot("11_demo_controls", "demo mode: controls work on sample lights")
+    e.fixture("agents"); e.cmd("scenario home"); e.cmd("ff 300")
     e.fixture("movie_stop"); e.cmd("ff 300")
     # lights colour: from the Table Lamp card (WiZ: whites + colours)
     e.cmd("scenario home"); e.cmd("ff 300")

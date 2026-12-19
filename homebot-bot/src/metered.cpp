@@ -2,12 +2,13 @@
 // Arduino-free so the simulators run the exact same check.
 #include <string.h>
 #include "homebot_api.h"
+#include "settings.h"
 
 // Exact, case-sensitive id match against the comma separated list.
 static bool listed(const char *id) {
   if (!id || !*id) return false;
   const size_t n = strlen(id);
-  const char *list = HB_METERED_ONLY;
+  const char *list = settings().metered;  // default HB_METERED_ONLY, editable in setup
   while (*list) {
     const char *end = strchr(list, ',');
     const size_t len = end ? (size_t)(end - list) : strlen(list);

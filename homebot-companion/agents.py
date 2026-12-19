@@ -6,8 +6,12 @@ The only allowed action is `focus_session`, which brings the owning terminal/IDE
 import glob
 import json
 import os
+import re
 import subprocess
 import time
+
+# A macOS bundle id (com.googlecode.iterm2, com.apple.Terminal, ...): passed to `open -b` as one argv item.
+BUNDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{2,79}$")
 
 SESSION_TTL_S = 7200       # expire stale sessions after 2 h
 ACTIVE_WINDOW_S = 120      # session counts as active for Crew rule if updated < 2 min ago
@@ -57,6 +61,9 @@ class AgentRegistry:
             cur["repo"] = repo
         if cwd:
             cur["cwd"] = cwd
+        bundle = str(payload.get("_term_bundle") or "")
+        if BUNDLE_RE.match(bundle):
+            cur["bundle"] = bundle
         prev_state = cur["state"]
         cur["updated"] = now
 
@@ -266,6 +273,14 @@ class AgentRegistry:
         s = self.sessions.get(session_id)
         if not s:
             return False
+        bundle = s.get("bundle", "")
+        if BUNDLE_RE.match(bundle):  # the app this session runs in (from the hook), when known
+            try:
+                r = subprocess.run(["open", "-b", bundle], capture_output=True, timeout=2)
+                if r.returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
         for app in ("Cursor", "Visual Studio Code", "iTerm2", "Terminal", "Claude"):
             try:
                 r = subprocess.run(["pgrep", "-x", app], capture_output=True, timeout=1)

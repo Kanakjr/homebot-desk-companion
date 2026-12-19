@@ -1,6 +1,6 @@
 # Local worktrees & IDE/tool caches
 .claude/
-tools/
+/tools/
 .DS_Store
 
 # Python

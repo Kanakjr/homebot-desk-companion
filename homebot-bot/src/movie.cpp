@@ -6,6 +6,7 @@
 #include <time.h>
 #include <stdlib.h>
 #include "cat.h"
+#include "ui.h"
 #include "chonk_cat_stencils.h"
 #include "face.h"
 #include "fast_ring.h"
@@ -30,8 +31,6 @@ void companion_ambience(const char *p);
 
 #define CAT_DY (-4)
 #define SLEEP_AFTER_MS 2500
-#define SEEK_BACK 10
-#define SEEK_FWD 30
 
 enum RingMode { RING_PROGRESS, RING_VOLUME };
 
@@ -226,30 +225,47 @@ static void deactivate() {
 
 // ---------- events ----------
 
+// One tap pauses / plays, two taps toggle the lights scene (dim to 20%, then back). The single tap
+// waits DOUBLE_TAP_MS to see if a second one follows, so a double never pauses the film.
+#define DOUBLE_TAP_MS 350
+static lv_timer_t *s_tap_timer;
+
+static void toggle_play() {
+  set_pos(pos_now());
+  const bool to_pause = playing();
+  strcpy(s_np.state, to_pause ? "paused" : "playing");
+  if (to_pause) s_paused_at = lv_tick_get();
+  companion_cmd(to_pause ? "pause" : "play");
+  if (!to_pause) mv_happy_until = lv_tick_get() + 1200;
+  render();
+}
+
+static void single_tap_cb(lv_timer_t *) {
+  s_tap_timer = nullptr;
+  if (s_active) toggle_play();
+}
+
+static void lights_scene() {
+  const int r = ui_dim_scene_toggle();
+  show_preview(r == UI_SCENE_DIMMED ? "Lights 20%" : r == UI_SCENE_RESTORED ? "Lights back" : "No lights on");
+  if (r == UI_SCENE_DIMMED) mv_happy_until = lv_tick_get() + 1200;
+}
+
 static void centre_cb(lv_event_t *e) {
   const lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_SHORT_CLICKED) {
-    set_pos(pos_now());
-    const bool to_pause = playing();
-    strcpy(s_np.state, to_pause ? "paused" : "playing");
-    if (to_pause) s_paused_at = lv_tick_get();
-    companion_cmd(to_pause ? "pause" : "play");
-    if (!to_pause) mv_happy_until = lv_tick_get() + 1200;
-    render();
+    if (s_tap_timer) {  // second tap in time: the lights scene, and the pending pause is dropped
+      lv_timer_del(s_tap_timer);
+      s_tap_timer = nullptr;
+      lights_scene();
+      return;
+    }
+    s_tap_timer = lv_timer_create(single_tap_cb, DOUBLE_TAP_MS, nullptr);
+    lv_timer_set_repeat_count(s_tap_timer, 1);
   } else if (code == LV_EVENT_LONG_PRESSED) {
     s_dismissed = true;  // back to the pages until playback changes
     deactivate();
   }
-}
-
-static void seek_cb(lv_event_t *e) {
-  const int delta = (int)(intptr_t)lv_event_get_user_data(e);
-  set_pos(pos_now() + delta);
-  companion_cmd("seek_rel", (float)delta);
-  char b[16];
-  snprintf(b, sizeof b, "%+d s", delta);
-  show_preview(b);
-  render();
 }
 
 static void ring_cb(lv_event_t *e) {
@@ -265,6 +281,10 @@ static void ring_cb(lv_event_t *e) {
   if (code == LV_EVENT_VALUE_CHANGED) {
     // LVGL jumps the value to wherever the ring was touched. Only a drag that starts near the
     // knob counts, so brushing the bezel during a film can't jump an hour ahead.
+    if (s_mode != RING_VOLUME) {  // progress ring is display only: no seeking from the board
+      lv_arc_set_value(ring, s_press_value);
+      return;
+    }
     if (!s_drag_ok) {
       const int range = s_mode == RING_VOLUME ? 100 : 1000;
       if (abs(v - s_press_value) > range / 16) {
@@ -355,18 +375,6 @@ static lv_obj_t *pill(lv_obj_t *parent, const char *icon, lv_color_t icol, const
   return p;
 }
 
-static lv_obj_t *round_btn(lv_obj_t *parent, int size, const char *icon, const lv_font_t *font, int x, int y) {
-  lv_obj_t *b = blank(parent);
-  lv_obj_set_size(b, size, size);
-  lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(b, C_CARD, 0);
-  lv_obj_set_style_bg_color(b, C_CARD_HI, LV_STATE_PRESSED);
-  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_align(b, LV_ALIGN_CENTER, x, y);
-  lv_obj_center(label(b, icon, font, C_TEXT));
-  return b;
-}
 
 static lv_obj_t *s_scr;
 
@@ -453,11 +461,7 @@ static void build_ui() {
   lv_obj_add_event_cb(centre, centre_cb, LV_EVENT_SHORT_CLICKED, nullptr);
   lv_obj_add_event_cb(centre, centre_cb, LV_EVENT_LONG_PRESSED, nullptr);
 
-  // -10 / +30, left and right of Pumpkin.
-  lv_obj_t *b = round_btn(root, 62, "-10", &hb_inter_20, -150, CAT_DY);
-  lv_obj_add_event_cb(b, seek_cb, LV_EVENT_CLICKED, (void *)(intptr_t)-SEEK_BACK);
-  b = round_btn(root, 62, "+30", &hb_inter_20, 150, CAT_DY);
-  lv_obj_add_event_cb(b, seek_cb, LV_EVENT_CLICKED, (void *)(intptr_t)SEEK_FWD);
+  // No seek controls on the board (Kanak: scrubbing a film from a 36 mm screen is never wanted).
 
   // Caption: tap to cycle the room lights (Dim, Low, Up, Off) through the companion.
   lv_obj_t *cap = blank(root);
@@ -555,6 +559,7 @@ void movie_on_now_playing(const NowPlaying &np) {
   s_np_at = lv_tick_get();
   if (!strcmp(np.state, "idle") || (!playing() && !paused())) {
     s_dismissed = false;
+    ui_dim_scene_restore();  // the film ended: lights back to how they were (no-op if not dimmed)
     deactivate();
     return;
   }
@@ -594,15 +599,8 @@ bool movie_swipe(int dir) {
   if (!s_active) return false;
   switch (dir) {
     case MOVIE_LEFT:
-      set_pos(pos_now() - SEEK_BACK);
-      companion_cmd("seek_rel", (float)-SEEK_BACK);
-      show_preview("-10 s");
-      break;
     case MOVIE_RIGHT:
-      set_pos(pos_now() + SEEK_FWD);
-      companion_cmd("seek_rel", (float)SEEK_FWD);
-      show_preview("+30 s");
-      break;
+      return true;  // no seeking from the board; the swipe is still the app's, so it never leaks to the cards
     case MOVIE_UP:
       companion_cmd("subs");
       show_preview("Subtitles");

@@ -6,6 +6,9 @@
 #include "ui.h"
 #include "board/lcd_bsp.h"
 #include "board/imu.h"
+#include "settings.h"
+#include "demo.h"
+#include "provision.h"
 
 enum class JobType : uint8_t { Refresh, LoadActions, SetPower, SetLight, SetFanMode, Media, RunAction, Chat, SetColor };
 
@@ -33,7 +36,7 @@ static HbSnapshot s_snap;                   // owned by the net task
     }                          \
   } while (0)
 
-static String base_url() { return String("http://") + HOMEBOT_HOST + ":" + String(HOMEBOT_PORT); }
+static String base_url() { return String("http://") + settings().hb_host + ":" + String(settings().hb_port); }
 
 // Returns HTTP status (<0 on transport error); body in `out`.
 // HTTPClient::setTimeout takes a uint16_t, so timeouts are capped at 65 s.
@@ -43,7 +46,7 @@ static int http_request(HTTPClient &http, const char *method, const String &path
   http.setTimeout((uint16_t)min<uint32_t>(timeout_ms, 65000));
   http.setConnectTimeout(3000);
   if (!http.begin(base_url() + path)) return -2;
-  if (auth) http.addHeader("X-API-Key", HOMEBOT_API_KEY);
+  if (auth) http.addHeader("X-API-Key", settings().hb_key);
   http.addHeader("Accept", "application/json");
   int code;
   if (strcmp(method, "GET") == 0) {
@@ -106,6 +109,18 @@ static void parse_domain(JsonArrayConst list, EntityKind kind) {
 }
 
 static void job_refresh(HTTPClient &http) {
+  if (settings_demo()) {
+    demo_snapshot(s_snap);
+    UI_CALL({
+      ui_on_snapshot(s_snap);
+      ui_on_status("Demo", true);
+    });
+    return;
+  }
+  if (!settings_has_homebot()) {  // companion only: no HomeBot to ask
+    UI_CALL(ui_on_status(hb_wifi_connected() ? "No HomeBot" : "No Wi-Fi", hb_wifi_connected()));
+    return;
+  }
   String body;
   int code = http_request(http, "GET", "/api/entities", "", body, HB_HTTP_TIMEOUT_MS);
   static int last_code = 0;  // log only changes, so the serial log shows outages and recoveries
@@ -211,6 +226,12 @@ static void job_load_actions(HTTPClient &http) {
   static HbAction actions[HB_MAX_ACTIONS];
   int n = 0;
   String body;
+  if (settings_demo()) {
+    const HbAction *d = demo_actions(&n);
+    UI_CALL(ui_on_actions(d, n));
+    return;
+  }
+  if (!settings_has_homebot()) return;
 
   if (http_request(http, "GET", "/api/scenes", "", body, HB_HTTP_TIMEOUT_MS) == 200) {
     JsonDocument doc;
@@ -248,7 +269,24 @@ static void job_load_actions(HTTPClient &http) {
 
 // ---------- control ----------
 
+static bool demo_control(const HbJob &j) {
+  switch (j.type) {
+    case JobType::SetPower: return demo_power(j.id, j.value);
+    case JobType::SetLight: return demo_light(j.id, j.value);
+    case JobType::SetColor: return demo_color(j.id, j.value, j.rgb);
+    case JobType::SetFanMode: return demo_fan(j.id, j.text);
+    case JobType::Media: return demo_media(j.id, j.text, j.value >= 0 ? j.value / 1000.0f : NAN);
+    default: return false;
+  }
+}
+
 static void job_control(HTTPClient &http, const HbJob &j) {
+  if (settings_demo()) {
+    bool ok = demo_control(j);
+    UI_CALL(ui_on_control_done(j.id, ok));
+    schedule_refresh(150);
+    return;
+  }
   String path = String("/api/entities/") + j.id;
   String payload, body;
   JsonDocument req;
@@ -302,6 +340,11 @@ static void job_control(HTTPClient &http, const HbJob &j) {
 // ---------- AI task: chat + skills ----------
 
 static void job_chat(HTTPClient &http, const HbJob &j) {
+  if (!settings_has_homebot()) {
+    s_chat_busy = false;
+    UI_CALL(ui_on_chat_reply(settings_demo() ? "Demo mode: connect a HomeBot server in setup to chat." : "No HomeBot server set up.", false));
+    return;
+  }
   JsonDocument req;
   req["message"] = j.text;
   req["session_id"] = HB_CHAT_SESSION;
@@ -327,6 +370,11 @@ static void job_chat(HTTPClient &http, const HbJob &j) {
 }
 
 static void job_run_action(HTTPClient &http, const HbJob &j) {
+  if (settings_demo()) {
+    vTaskDelay(pdMS_TO_TICKS(600));
+    UI_CALL(ui_on_action_done(j.id, true));
+    return;
+  }
   String path = j.flag ? String("/api/scenes/") + j.id + "/activate" : String("/api/skills/") + j.id + "/execute";
   String body;
   int code = http_request(http, "POST", path, "", body, HB_CHAT_TIMEOUT_MS);
@@ -356,12 +404,23 @@ static void connect_wifi() {
   if (s_last_wifi_attempt && (now - s_last_wifi_attempt < 5000)) return;
   s_last_wifi_attempt = now;
 
-  UI_CALL(ui_on_status("Connecting...", false));
-  WiFi.mode(WIFI_STA);
+  if (!settings_has_wifi()) {  // fresh board: the setup portal / Improv brings the network
+    static bool told = false;
+    if (!told) UI_CALL(ui_on_status(settings_demo() ? "Demo" : "Set up Wi-Fi", settings_demo()));
+    told = true;
+    return;
+  }
+  if (!settings_demo()) UI_CALL(ui_on_status("Connecting...", false));
+  WiFi.mode(provision_ap_active() ? WIFI_AP_STA : WIFI_STA);
   WiFi.setHostname("homebot-bot");
   WiFi.setSleep(false);  // modem sleep adds 100+ ms to every request
 
   if (!s_wifi_multi_init) {
+    if (settings().wifi_ssid[0]) {
+      s_wifi_multi.addAP(settings().wifi_ssid, settings().wifi_pass);
+      Serial.printf("[homebot] configured Wi-Fi AP: %s (saved)\n", settings().wifi_ssid);
+    }
+#ifndef HB_PUBLIC_BUILD
     for (size_t i = 0; i < WIFI_NETWORKS_COUNT; i++) {
       const auto &net = WIFI_NETWORKS[i];
       if (net.ssid && net.ssid[0]) {
@@ -369,6 +428,7 @@ static void connect_wifi() {
         Serial.printf("[homebot] configured Wi-Fi AP: %s\n", net.ssid);
       }
     }
+#endif
     s_wifi_multi_init = true;
   }
 
@@ -378,9 +438,14 @@ static void connect_wifi() {
   // If scan didn't find the network (e.g. mobile hotspot that didn't broadcast beacon),
   // fallback to direct connection probe for each configured network
   if (status != WL_CONNECTED) {
-    for (size_t i = 0; i < WIFI_NETWORKS_COUNT; i++) {
-      const auto &net = WIFI_NETWORKS[i];
-      if (!net.ssid || !net.ssid[0]) continue;
+    for (size_t i = 0; i < WIFI_NETWORKS_COUNT + 1; i++) {
+      WifiCredential net = {settings().wifi_ssid, settings().wifi_pass};
+#ifndef HB_PUBLIC_BUILD
+      if (i > 0) net = WIFI_NETWORKS[i - 1];
+#else
+      if (i > 0) break;
+#endif
+      if (!net.ssid || !net.ssid[0] || settings_placeholder(net.ssid)) continue;
       Serial.printf("[homebot] probing Wi-Fi: %s...\n", net.ssid);
       WiFi.disconnect(false, false);
       vTaskDelay(pdMS_TO_TICKS(50));
@@ -396,19 +461,40 @@ static void connect_wifi() {
 
   if (WiFi.status() == WL_CONNECTED) {
     s_last_wifi_attempt = 0;
-    configTzTime(HB_TZ, "pool.ntp.org", "time.google.com");
+    configTzTime(settings().tz, "pool.ntp.org", "time.google.com");
     Serial.printf("[homebot] connected to %s (%s)\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
-    UI_CALL(ui_on_status("HomeBot", true));
+    if (!settings_demo()) UI_CALL(ui_on_status("HomeBot", true));
+    provision_on_wifi();
   } else {
     Serial.println("[homebot] no known Wi-Fi connected");
-    UI_CALL(ui_on_status("No Wi-Fi", false));
+    if (!settings_demo()) UI_CALL(ui_on_status("No Wi-Fi", false));
   }
+}
+
+// Demo mode has no companion: feed the Mac rings and the Crew card from the sample data.
+static void demo_companion_tick() {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (last && now - last < 2000) return;
+  last = now;
+  AgentsState ag;
+  PopinEvent ev;
+  const bool pop = demo_agents(now, ag, &ev);
+  const MacStats m = demo_sys(now);
+  UI_CALL({
+    ui_on_sys(m);
+    ui_on_agents(ag);
+    if (pop) ui_on_event(ev);
+  });
 }
 
 static void net_task(void *) {
   HTTPClient http;
   connect_wifi();
-  if (WiFi.status() == WL_CONNECTED) {
+  if (settings_demo()) {
+    job_refresh(http);
+    job_load_actions(http);
+  } else if (WiFi.status() == WL_CONNECTED) {
     String body;
     int code = http_request(http, "GET", "/api/health", "", body, HB_HTTP_TIMEOUT_MS, false);
     Serial.printf("[homebot] health %d, internal heap free with Wi-Fi: %u\n", code,
@@ -431,6 +517,7 @@ static void net_task(void *) {
       }
       continue;
     }
+    if (settings_demo()) demo_companion_tick();
     uint32_t at = s_refresh_at;
     bool due = (at && (int32_t)(millis() - at) >= 0) ||
                (ui_is_awake() && millis() - last_poll > HB_POLL_INTERVAL_MS);

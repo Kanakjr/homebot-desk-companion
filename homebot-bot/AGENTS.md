@@ -154,3 +154,20 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
 - **Brightness sync**: Companion (`stats.py`) reads MonitorControl (`value16 * SwBrightness`) for the main display (fallback: `DisplayServices`) and sends `"bright"` (0..100) inside `sys`; firmware maps it to AMOLED `20..185` (boot `0x5A`, night cap `36`).
 - **Design Studios**: `docs/ui-v2/{watch-os-blueprint,slot4-studio,orbit-scratchpad,deck-scratchpad,variations}.html`. `hb_inter_*` fonts only contain ASCII `0x20–0x7E` plus `°`, `·`, `…` — never emit `µ`, `³`, or `—` in UI labels.
 - **Claude Code hooks**: Installed live via `python3 ../homebot-companion/scripts/install_claude_hooks.py --apply` (timestamped backup in `~/.claude/`).
+
+
+## Settings, setup and the web flasher (2.4)
+
+- `src/settings.{h,cpp}`: runtime settings (NVS namespace `homebot`) over compiled defaults from `secrets.h`/`config.h`.
+  Everything that used to read `HOMEBOT_HOST`, `HOMEBOT_API_KEY`, `COMPANION_*`, `HB_TZ`, `HB_METERED_ONLY` goes through
+  `settings()`. Demo mode (`settings_demo()`) = no HomeBot and no companion token, never "server unreachable".
+- `src/provision.{h,cpp}`: Improv Serial, setup network + captive page, LAN settings page, upload and ArduinoOTA. Rules:
+  secrets are write-only on the page; the LAN page needs the admin password once a secret is saved (or the BOOT-held
+  setup window); OTA is off without an admin password. Serial commands: `imu on|off`, `setup`, `reboot`.
+- `make build PUBLIC=1` (`HB_PUBLIC_BUILD`) never includes `secrets.h`. **Never publish an image built without it.**
+  `.github/workflows/pages.yml` builds it on a clean runner, scans the strings and deploys `site/` + the flasher parts.
+- `src/demo.{h,cpp}`: the demo data (also `scenario demo` / `demo_tick` in the live emulator).
+- `src/imu_stream.{h,cpp}` + `tools/gestures/`: raw 500 Hz accel + gyro over USB for designing tap gestures.
+- Cinema: no seek controls on the board (Kanak). Double-tap the cat = lights scene (`ui_dim_scene_toggle`: lights that are
+  on go to 20%, again or the film ending puts them back; plugs and metered devices are never touched).
+- Home: the "Needs you" pill shows while any agent waits; tap it or press BOOT on home to focus that session (focus only).

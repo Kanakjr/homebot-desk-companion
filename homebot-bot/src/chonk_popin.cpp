@@ -76,6 +76,8 @@ void chonk_popin_init() {
   lv_obj_set_style_border_color(s_bubble, s_body_col, 0);
   lv_obj_set_style_border_width(s_bubble, 2, 0);
   lv_obj_set_style_radius(s_bubble, 4, 0);
+  // lv_obj_create children are clickable by default and would swallow the tap meant for s_wrap.
+  lv_obj_clear_flag(s_bubble, LV_OBJ_FLAG_CLICKABLE);
 
   s_label = lv_label_create(s_bubble);
   lv_obj_set_style_text_font(s_label, &hb_inter_16, 0);
@@ -90,6 +92,7 @@ void chonk_popin_init() {
   lv_obj_set_size(s_cat, 76, 66);
   lv_obj_align(s_cat, LV_ALIGN_BOTTOM_MID, 0, -4);
   lv_obj_add_event_cb(s_cat, cat_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_clear_flag(s_cat, LV_OBJ_FLAG_CLICKABLE);
 
   s_anim_timer = lv_timer_create(anim_cb, 260, nullptr);
   lv_timer_pause(s_anim_timer);

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeBot Desk Companion · a mini companion for your desk</title>
+<meta name="description" content="A round 1.43-inch AMOLED for your desk: music, lights, movies and your coding agents at a glance. Open source. Install it from your browser.">
+<meta property="og:title" content="I built a mini companion for my desk">
+<meta property="og:description" content="Music, lights, movies and my AI agents on one tiny round screen. Open source, flash it from your browser.">
+<meta property="og:image" content="img/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0a10">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+:root{
+  --bg:#0b0a10; --panel:#14121a; --panel2:#1b1823; --line:#2a2633;
+  --ink:#f4f1ec; --muted:#a8a29b; --dim:#77716b;
+  --amber:#f5b971; --orange:#f2994a; --coral:#e07a5f; --cyan:#5fd4e6; --green:#34d399; --violet:#a78bfa;
+  --r:22px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}
+code,kbd{font:0.88em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:1px 6px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.01em;color:var(--ink)}
+.brand i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--amber),var(--coral) 60%,#5a2a1f);box-shadow:0 0 18px #f2994a66}
+nav .links{display:flex;gap:22px;font-size:15px}nav .links a{color:var(--muted)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;padding:40px 0 70px}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--amber);font-weight:650}
+.eyebrow b{width:7px;height:7px;border-radius:2px;background:var(--amber);box-shadow:0 0 10px var(--amber)}
+h1{font-size:clamp(40px,5.6vw,68px);line-height:1.02;margin:16px 0 18px;letter-spacing:-.025em;font-weight:780}
+h1 span{background:linear-gradient(92deg,var(--amber),#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:20px;color:var(--muted);max-width:34em;margin:0 0 30px}
+.cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:15px 26px;font:650 16px system-ui,sans-serif;cursor:pointer;text-decoration:none!important}
+.btn.primary{background:linear-gradient(180deg,#f8c88a,var(--orange));color:#1a1208;box-shadow:0 8px 30px #f2994a40}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+.note{font-size:14px;color:var(--dim);margin-top:14px}
+.note.warn{color:#f5b971}
+
+.device{position:relative;aspect-ratio:1;max-width:460px;margin-left:auto;width:100%}
+.device .bezel{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 210deg,#3a3642,#16141b,#4a4552,#18161d,#3a3642);padding:5%;box-shadow:0 40px 90px #000a,0 0 0 1px #ffffff10 inset}
+.device .glass{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;background:#000;box-shadow:0 0 0 2px #000}
+.device .glass img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .9s ease}
+.device .glass img.on{opacity:1}
+.device::after{content:"";position:absolute;inset:-14%;z-index:-1;border-radius:50%;background:radial-gradient(circle,#f2994a30,transparent 62%)}
+.device .boot{position:absolute;right:-1.4%;top:38%;width:2.6%;height:12%;border-radius:4px;background:#2b2831}
+.caption{text-align:center;color:var(--dim);font-size:14px;margin-top:16px;min-height:1.5em}
+
+/* sections */
+section{padding:70px 0;border-top:1px solid #ffffff0d}
+h2{font-size:clamp(28px,3.4vw,40px);letter-spacing:-.02em;margin:0 0 10px;line-height:1.1}
+.sub{color:var(--muted);margin:0 0 36px;max-width:42em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;display:flex;flex-direction:column;gap:10px}
+.card .shot{width:58%;aspect-ratio:1;border-radius:50%;align-self:center;margin:6px 0 10px;box-shadow:0 0 0 6px #1f1c25,0 18px 40px #0008}
+.card h3{margin:0;font-size:19px}
+.card p{margin:0;color:var(--muted);font-size:15.5px}
+.tag{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:22px;position:relative}
+.step::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);color:var(--amber);font-weight:750;margin-bottom:14px}
+.step h3{margin:0 0 6px;font-size:17px}.step p{margin:0;color:var(--muted);font-size:15px}
+.need{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 28px}
+.need span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:14.5px;color:var(--muted)}
+.need span b{color:var(--ink);font-weight:600}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.table{width:100%;border-collapse:collapse;font-size:15px}
+.table td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.table td:first-child{color:var(--ink);width:44%;padding-right:14px;font-weight:600}
+.table td:last-child{color:var(--muted)}
+pre{background:#0f0d14;border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto;font:13.5px/1.6 ui-monospace,Menlo,monospace;color:#d9d3cc;margin:10px 0 0}
+
+details{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin-bottom:12px}
+summary{cursor:pointer;font-weight:620;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::after{content:"+";color:var(--amber);font-weight:700}
+details[open] summary::after{content:"–"}
+details p,details ul{color:var(--muted);margin:12px 0 0;font-size:15.5px}
+details li{margin:4px 0}
+
+footer{padding:40px 0 60px;color:var(--dim);font-size:14px;border-top:1px solid #ffffff0d;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;padding-top:10px}
+  .device{margin:0 auto;max-width:340px}
+  .grid{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:1fr 1fr}
+  .split{grid-template-columns:1fr}
+  nav .links a.hide-sm{display:none}
+}
+@media (max-width:560px){.grid,.steps{grid-template-columns:1fr}.lead{font-size:18px}}
+@media (prefers-reduced-motion:reduce){.device .glass img{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><i></i>Desk Companion</a>
+    <div class="links">
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#install">Install</a>
+      <a class="hide-sm" href="#faq">FAQ</a>
+      <a href="https://github.com/Kanakjr/homebot-desk-companion">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div>
+      <div class="eyebrow"><b></b>Open source · ESP32-S3 · 1.43" round AMOLED</div>
+      <h1>A mini companion <span>for your desk.</span></h1>
+      <p class="lead">One tiny round screen for your music, lights, movies and coding agents. A pixel cat keeps an eye on your Mac. Flash it straight from this page: no toolchain, no config files.</p>
+      <div class="cta">
+        <esp-web-install-button manifest="manifest.json">
+          <button slot="activate" class="btn primary">Install on your board</button>
+          <span slot="unsupported" class="note warn">Installing needs Chrome or Edge on a desktop (Web Serial). Or build from source below.</span>
+          <span slot="not-allowed" class="note warn">Open this page over https to install.</span>
+        </esp-web-install-button>
+        <a class="btn ghost" href="https://github.com/Kanakjr/homebot-desk-companion">View the code</a>
+      </div>
+      <p class="note">Plug the board in with a USB-C data cable, then click Install. It works out of the box in demo mode.</p>
+    </div>
+    <div>
+      <div class="device" aria-label="The companion's screens">
+        <div class="bezel"><div class="glass" id="glass">
+          <img class="on" src="screens/home.png" alt="Home: the pixel cat and your Mac's health" data-c="Home · the cat reads the room">
+          <img src="screens/music.png" alt="Music card" data-c="Music · colours follow the album art">
+          <img src="screens/light.png" alt="A light with a brightness dial" data-c="Lights · turn the ring to dim">
+          <img src="screens/cinema.png" alt="Cinema with a Skip Intro button" data-c="Cinema · SKIP INTRO, double-tap dims the room">
+          <img src="screens/colour.png" alt="Colour spheres" data-c="Colour · swipe through whites and colours">
+          <img src="screens/needs-you.png" alt="An agent needs you" data-c="Agents · a tap brings the waiting one forward">
+        </div></div>
+        <div class="boot" title="BOOT key"></div>
+      </div>
+      <div class="caption" id="cap">Home · the cat reads the room</div>
+    </div>
+  </header>
+</div>
+
+<section id="features"><div class="wrap">
+  <h2>What it does</h2>
+  <p class="sub">Swipe between cards for a glance; open an app when you want the whole screen. The BOOT key on the side always takes you back.</p>
+  <div class="grid">
+    <div class="card"><img class="shot" src="screens/home.png" alt=""><span class="tag" style="color:var(--green)">Home</span><h3>A cat that reads the room</h3><p>CPU, RAM, disk and temperature around the rim. The cat changes mood with what you're doing: coding, music, a film, late night.</p></div>
+    <div class="card"><img class="shot" src="screens/music.png" alt=""><span class="tag" style="color:var(--cyan)">Music</span><h3>Spotify, themed by the cover</h3><p>Play, skip and volume. The whole card takes its colours from the album art. Swipes skip tracks; up and down change volume.</p></div>
+    <div class="card"><img class="shot" src="screens/light.png" alt=""><span class="tag" style="color:var(--amber)">Lights</span><h3>A dial for every light</h3><p>Turn the ring to dim, tap the bulb to switch. Smart plugs show live power, and anything that matters needs a hold to switch.</p></div>
+    <div class="card"><img class="shot" src="screens/cinema.png" alt=""><span class="tag" style="color:var(--orange)">Cinema</span><h3>Movie mode, automatically</h3><p>Starts when a film plays. One big SKIP INTRO button, tap to pause, and a double-tap on the cat dims every light to 20% and back.</p></div>
+    <div class="card"><img class="shot" src="screens/colour.png" alt=""><span class="tag" style="color:#f472b6">Colour</span><h3>Gradient spheres</h3><p>Pick a white from candle to daylight, or a colour for lamps that can, by swiping through glowing spheres.</p></div>
+    <div class="card"><img class="shot" src="screens/needs-you.png" alt=""><span class="tag" style="color:var(--violet)">Agents</span><h3>Knows when an agent needs you</h3><p>Tracks your Claude Code sessions. When one is waiting, a pill pulses on home; tap it (or press BOOT) to bring that terminal forward. It never approves anything.</p></div>
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <h2>Install in a few minutes</h2>
+  <p class="sub">Everything happens in the browser and on the board. Your Wi-Fi password goes straight to the board over USB and stays there.</p>
+  <div class="need">
+    <span><b>Board:</b> <a href="https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.43">Waveshare ESP32-S3-Touch-AMOLED-1.43</a></span>
+    <span><b>Cable:</b> USB-C with data</span>
+    <span><b>Browser:</b> Chrome or Edge on a computer</span>
+    <span><b>Wi-Fi:</b> 2.4 GHz</span>
+  </div>
+  <div class="steps">
+    <div class="step"><h3>Plug it in</h3><p>Connect the board to your computer. If it isn't listed, hold BOOT while you plug it in.</p></div>
+    <div class="step"><h3>Install</h3><p>Click <b>Install on your board</b>, pick the port, and let it flash (about a minute).</p></div>
+    <div class="step"><h3>Join Wi-Fi</h3><p>The installer asks for your Wi-Fi right after flashing. Skipped it? The board shows a QR code to join its setup network.</p></div>
+    <div class="step"><h3>Make it yours</h3><p>Open <code>homebot-bot.local</code> to connect your home server and Mac. Until then it runs on demo data.</p></div>
+  </div>
+  <div style="margin-top:26px" class="cta">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate" class="btn primary">Install on your board</button>
+      <span slot="unsupported" class="note warn">Needs Chrome or Edge on a desktop.</span>
+    </esp-web-install-button>
+    <span class="note" id="ver"></span>
+  </div>
+</div></section>
+
+<section id="connect"><div class="wrap">
+  <h2>Connect your setup</h2>
+  <p class="sub">The board works on its own in demo mode. Two optional pieces make it live; set both on the board's settings page.</p>
+  <div class="split">
+    <div class="card">
+      <span class="tag" style="color:var(--amber)">Home</span>
+      <h3>HomeBot server: lights, plugs, sensors, Spotify</h3>
+      <p>The board reads devices from a <a href="https://github.com/Kanakjr/homebot-desk-companion#homebot-server">HomeBot</a> REST API on your network (host, port and API key). Any light, switch, fan, sensor or media player it exposes shows up as a card.</p>
+    </div>
+    <div class="card">
+      <span class="tag" style="color:var(--cyan)">Mac</span>
+      <h3>Mac companion: stats, themes, movies, agents</h3>
+      <p>A small Python service on your Mac sends CPU and memory, album-art colours, what your player is showing and your coding agents. Install it, then paste its board token into the settings page.</p>
+<pre>git clone https://github.com/Kanakjr/homebot-desk-companion
+cd homebot-desk-companion/homebot-companion
+make install        # launchd service + a fresh board token in .env</pre>
+    </div>
+  </div>
+</div></section>
+
+<section id="controls"><div class="wrap">
+  <h2>How you drive it</h2>
+  <p class="sub">A 36 mm circle is small, so gestures stay simple and anything that switches real hardware asks for a hold.</p>
+  <div class="split">
+    <table class="table">
+      <tr><td>Swipe between cards</td><td>Up, down, left, right from home: music, controls, agents, tiles.</td></tr>
+      <tr><td>Apps own their swipes</td><td>Music, Cinema and Colour use every swipe. Leave with BOOT or a swipe in from the left edge.</td></tr>
+      <tr><td>Hold to switch</td><td>Plugs and lights that matter need a short hold, so a brush never turns something off.</td></tr>
+      <tr><td>Never-switch list</td><td>Mark devices (your computer's plug, say) as power-only: shown, never switchable from the board.</td></tr>
+    </table>
+    <table class="table">
+      <tr><td>BOOT, short press</td><td>Back. On home: back into a film, or to the agent that needs you.</td></tr>
+      <tr><td>BOOT, hold</td><td>Home, from anywhere.</td></tr>
+      <tr><td>BOOT, hold 5 s</td><td>Setup: the board's own Wi-Fi with a QR code, and its settings page open for 10 minutes.</td></tr>
+      <tr><td>Cinema, double-tap the cat</td><td>Lights to 20%. Again (or when the film ends): back to how they were.</td></tr>
+    </table>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <h2>Questions</h2>
+  <details><summary>Which board do I need?</summary><p>The <a href="https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.43">Waveshare ESP32-S3-Touch-AMOLED-1.43</a>: 466×466 round AMOLED, capacitive touch, motion sensor, 16 MB flash, 8 MB PSRAM. The firmware is written for exactly this board.</p></details>
+  <details><summary>Do I need a server?</summary><p>No. With nothing configured it runs demo data so you can try every screen. Point it at a HomeBot server for your real devices, and install the Mac companion for stats, music themes, movie mode and agents.</p></details>
+  <details><summary>Where do my passwords and keys go?</summary>
+    <ul>
+      <li>Wi-Fi details go from the installer to the board over USB, or through the board's own setup network. Nothing passes through this website.</li>
+      <li>The settings page never sends a saved key, token or password back: those fields are write-only.</li>
+      <li>Once a key or token is saved, the page on your network needs the admin password you set, or physical access (hold BOOT for 5 s).</li>
+      <li>The setup network uses a fresh WPA2 password shown only on the board's screen.</li>
+      <li>Over-the-air updates are off until you set an admin password, and then need it.</li>
+    </ul></details>
+  <details><summary>How do I update?</summary><p>Click Install again: it updates the firmware and keeps your settings (say no when it offers to erase). Or upload a <code>.bin</code> on the board's settings page.</p></details>
+  <details><summary>Can I build it myself?</summary>
+<pre>cd homebot-bot
+make deps                     # LVGL 8.4 + ArduinoJson (once)
+make build PUBLIC=1           # same image as this page; or: make secrets && make flash
+make -C tools/sim live        # the whole UI in a desktop emulator</pre>
+  <p>The repo also has a live desktop emulator and an automated UX test suite (tap sizes, gestures, redraws) that runs on every change.</p></details>
+  <details><summary>The installer can't see my board.</summary><p>Use a USB-C cable that carries data, close any serial monitor that has the port open, and try holding BOOT while plugging in. On Windows you may need the USB driver for the ESP32-S3's built-in USB.</p></details>
+</div></section>
+
+<div class="wrap">
+  <footer>
+    <span>HomeBot Desk Companion · open source on <a href="https://github.com/Kanakjr/homebot-desk-companion">GitHub</a></span>
+    <span>Installer by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> · Wi-Fi setup by <a href="https://www.improv-wifi.com/">Improv</a></span>
+  </footer>
+</div>
+
+<script>
+// Hero: cycle the screens in the round bezel.
+(() => {
+  const imgs = [...document.querySelectorAll('#glass img')], cap = document.getElementById('cap');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i = 0;
+  setInterval(() => {
+    imgs[i].classList.remove('on');
+    i = (i + 1) % imgs.length;
+    imgs[i].classList.add('on');
+    cap.textContent = imgs[i].dataset.c;
+  }, 3200);
+})();
+fetch('manifest.json').then(r => r.json()).then(m => {
+  document.getElementById('ver').textContent = 'Firmware ' + m.version;
+}).catch(() => {});
+</script>
+</body>
+</html>

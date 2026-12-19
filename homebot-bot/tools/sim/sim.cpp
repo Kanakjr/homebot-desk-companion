@@ -43,6 +43,7 @@ extern "C" bool imu_read(float *, float *, float *) { return false; }
 void hb_refresh() {}
 void hb_load_actions() {}
 void hb_run_action(const HbAction &) {}
+void provision_request_setup() {}
 void companion_focus_session(const char *) {}
 void companion_tile_action(const char *, const char *) {}
 void companion_seen(const char *) {}

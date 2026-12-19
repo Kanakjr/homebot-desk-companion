@@ -1,0 +1,70 @@
+# Builds the public firmware (no secrets: HB_PUBLIC_BUILD) and publishes the web flasher to GitHub Pages.
+name: Web flasher
+
+on:
+  push:
+    branches: [main]
+    paths: ["homebot-bot/**", "site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: ESP32 core and libraries
+        working-directory: homebot-bot
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install esp32:esp32@3.3.0 --additional-urls "$ESP32_INDEX"
+          make deps
+
+      - name: Build the public image and flasher parts
+        working-directory: homebot-bot
+        run: |
+          test ! -f secrets.h
+          make web ESP32_CORE="$(ls -d ~/.arduino15/packages/esp32/hardware/esp32/3.3.0)"
+
+      - name: No secrets in the image
+        working-directory: homebot-bot/build/web/firmware
+        run: |
+          # The public image must not carry Wi-Fi, keys or LAN addresses from anywhere.
+          ! strings -n 6 homebot-bot.bin | grep -E '192\.168\.|10\.0\.[0-9]+\.|REPLACE_COMPANION|X-API-Key: [A-Za-z0-9]' || { echo "suspicious strings"; exit 1; }
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp -R site/. _site/
+          cp -R homebot-bot/build/web/. _site/
+          ls -la _site _site/firmware
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

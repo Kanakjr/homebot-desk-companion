@@ -9,17 +9,10 @@
 #include "movie.h"
 #include "tile_types.h"
 #include "ui.h"
+#include "settings.h"
+#include "provision.h"
 
-#ifndef COMPANION_TOKEN
-#define COMPANION_TOKEN ""
-#endif
-#ifndef COMPANION_HOST
-#define COMPANION_HOST HOMEBOT_HOST
-#endif
-#ifndef COMPANION_PORT
-#define COMPANION_PORT 8345
-#endif
-#define HB_FW "homebot-bot watch-os 2.1"
+#define HB_FW "homebot-bot " HB_FW_VERSION
 
 #define LINE_MAX 1536
 #define DEAD_MS 45000  // the hub pings every 15 s
@@ -47,9 +40,10 @@ static bool send_now(WiFiClient &c, const char *json) {
 
 static bool dial(WiFiClient &c) {
   c.setTimeout(3);
-  if (c.connect(COMPANION_HOST, COMPANION_PORT, 3000)) return true;
+  const char *host = settings_companion_host();
+  if (host[0] && c.connect(host, settings().comp_port, 3000)) return true;
   // Not at the configured address: ask Bonjour.
-  if (!s_mdns_started) s_mdns_started = MDNS.begin("homebot-bot");
+  if (!s_mdns_started) s_mdns_started = provision_mdns();
   if (!s_mdns_started) return false;
   int n = MDNS.queryService("homebot-companion", "tcp");
   for (int i = 0; i < n; i++) {
@@ -72,7 +66,7 @@ static void link_task(void *) {
     }
     const unsigned heap_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     if (!dial(c)) {
-      Serial.printf("[companion] no companion at %s:%d, retry in %lu s\n", COMPANION_HOST, COMPANION_PORT,
+      Serial.printf("[companion] no companion at %s:%d, retry in %lu s\n", settings_companion_host(), settings().comp_port,
                     (unsigned long)(backoff / 1000));
       vTaskDelay(pdMS_TO_TICKS(backoff));
       backoff = min<uint32_t>(backoff * 2, 30000);
@@ -81,7 +75,7 @@ static void link_task(void *) {
     c.setNoDelay(true);
     char hello[200];
     snprintf(hello, sizeof hello, "{\"t\":\"hello\",\"role\":\"board\",\"token\":\"%s\",\"fw\":\"%s\",\"w\":466,\"h\":466}",
-             COMPANION_TOKEN, HB_FW);
+             settings().comp_token, HB_FW);
     send_now(c, hello);
     Serial.printf("[companion] connected to %s, internal heap free %u (was %u before dialing)\n",
                   c.remoteIP().toString().c_str(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_before);
@@ -129,8 +123,8 @@ static void link_task(void *) {
 }
 
 void companion_begin() {
-  if (!COMPANION_TOKEN[0]) {
-    Serial.println("[companion] no COMPANION_TOKEN in secrets.h, movie mode off");
+  if (!settings().comp_token[0]) {
+    Serial.println("[companion] no companion token set, movie mode and crew off");
     return;
   }
   s_out = xQueueCreate(8, sizeof(OutMsg));

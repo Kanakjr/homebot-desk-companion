@@ -7,10 +7,16 @@
 #include "src/homebot_api.h"
 #include "src/ui.h"
 #include "src/companion.h"
+#include "src/settings.h"
+#include "src/provision.h"
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("[homebot] boot, reset reason %d\n", (int)esp_reset_reason());
+  Serial.printf("[homebot] boot, firmware %s, reset reason %d\n", HB_FW_VERSION, (int)esp_reset_reason());
+  settings_begin();
+  Serial.printf("[homebot] settings: wifi %s, homebot %s, companion %s%s\n", settings_has_wifi() ? "yes" : "no",
+                settings_has_homebot() ? "yes" : "no", settings().comp_token[0] ? "yes" : "no",
+                settings_demo() ? " (demo mode)" : "");
   Touch_Init();
   if (imu_init()) {
     float x, y, z;
@@ -28,6 +34,7 @@ void setup() {
     ui_init();
     board_lvgl_unlock();
   }
+  provision_begin();  // Improv serial, setup network, settings page, OTA
   hb_begin();  // Wi-Fi + HomeBot polling on a background task
   companion_begin();  // movie mode: link to the companion service on the Mac
 #ifdef HB_BENCH

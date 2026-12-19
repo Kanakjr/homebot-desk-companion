@@ -121,5 +121,25 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await board.recv("sys"))["disk"], 91)
 
 
+class FocusBundleTest(unittest.TestCase):
+    def test_hook_bundle_is_kept_and_focused(self):
+        import agents
+        from unittest import mock
+        t = agents.AgentRegistry()
+        t.on_hook({"session_id": "s1", "hook_event_name": "Notification", "cwd": "/x/repo",
+                   "_term_bundle": "com.googlecode.iterm2"})
+        self.assertEqual(t.sessions["s1"]["bundle"], "com.googlecode.iterm2")
+        with mock.patch("agents.subprocess.run") as run:
+            run.return_value = mock.Mock(returncode=0)
+            self.assertTrue(t.focus_session("s1"))
+            self.assertEqual(run.call_args[0][0], ["open", "-b", "com.googlecode.iterm2"])
+
+    def test_bad_bundle_ignored(self):
+        import agents
+        t = agents.AgentRegistry()
+        t.on_hook({"session_id": "s2", "hook_event_name": "Notification", "_term_bundle": "-a; rm -rf /"})
+        self.assertNotIn("bundle", t.sessions["s2"])
+
+
 if __name__ == "__main__":
     unittest.main()

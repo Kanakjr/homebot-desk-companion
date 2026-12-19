@@ -8,7 +8,9 @@
 //   swipe X0 Y0 X1 Y1 [ms]            scripted swipe (virtual time)
 //   ff MS                             fast-forward virtual time (timers, auto-return, anims)
 //   inject {json}                     one companion hub line -> companion_handle_line()
-//   scenario NAME                     load HomeBot REST mock data (home | empty | hot)
+//   scenario NAME                     load HomeBot REST mock data (home | empty | hot | demo)
+//   demo_tick MS                      demo mode's Mac stats + agents at time MS (the firmware's no-setup data)
+//   setup_screen show|hide            the setup overlay with sample network details
 //   goto N | tile N (on Home controls: card N)                   jump to a UiScreen / a tile index (no animation)
 //   state                             -> STATE {...}
 //   targets                           -> TARGETS [...] clickable objects with an event callback
@@ -38,6 +40,8 @@
 #include "face.h"
 #include "flick.h"
 #include "movie.h"
+#include "demo.h"
+#include "setup_screen.h"
 #include "ui.h"
 #include "watch_screens.h"
 
@@ -100,6 +104,8 @@ void companion_cmd(const char *a, float v) {
   else fx("{\"to\":\"hub\",\"t\":\"cmd\",\"a\":\"%s\",\"v\":%.1f}", a, v);
 }
 void companion_ambience(const char *p) { fx("{\"to\":\"hub\",\"t\":\"amb\",\"preset\":\"%s\"}", p); }
+static bool g_setup_requested;
+void provision_request_setup() { g_setup_requested = true; }
 void companion_focus_session(const char *id) { fx("{\"to\":\"hub\",\"t\":\"focus_session\",\"id\":\"%s\"}", id); }
 void companion_tile_action(const char *t, const char *a) { fx("{\"to\":\"hub\",\"t\":\"tile_action\",\"tile\":\"%s\",\"a\":\"%s\"}", t, a); }
 void companion_lock(const char *f) { fx("{\"to\":\"hub\",\"t\":\"lock\",\"face\":\"%s\"}", f ? f : ""); }
@@ -178,6 +184,16 @@ static void add(HbSnapshot &s, const char *id, const char *name, EntityKind k, b
 static void scenario(const char *name) {
   static HbSnapshot s;
   s = HbSnapshot();
+  if (!strcmp(name, "demo")) {  // exactly what a fresh web-flasher board shows
+    demo_snapshot(s);
+    int n;
+    const HbAction *acts = demo_actions(&n);
+    ui_on_actions(acts, n);
+    ui_on_status("Demo", true);
+    ui_on_snapshot(s);
+    printf("LOG scenario demo loaded\n");
+    return;
+  }
   if (strcmp(name, "empty")) {
     add(s, "light.bedside", "Bedside", EntityKind::Light, true, 72, 100, NAN);
     s.entities[s.entity_count - 1].caps = HB_CAP_TEMP, s.entities[s.entity_count - 1].kelvin = 2500;  // Tapo L530
@@ -275,10 +291,12 @@ static void print_state() {
   static long last_px, last_fl;
   const uint32_t now = lv_tick_get(), dt = now - last_t ? now - last_t : 1;
   printf("STATE {\"screen\":%d,\"tile\":%d,\"tiles\":%d,\"movie\":%s,\"popin\":%s,\"tick\":%u,"
-         "\"card\":%d,\"cards\":%d,\"idle_ms\":%u,\"frame\":%u,\"px_per_s\":%ld,\"flushes_per_s\":%ld,\"touch\":%s}\n",
+         "\"card\":%d,\"cards\":%d,\"idle_ms\":%u,\"frame\":%u,\"px_per_s\":%ld,\"flushes_per_s\":%ld,\"touch\":%s,"
+         "\"setup_screen\":%s,\"setup_requested\":%s}\n",
          ui_current_screen(), watch_tiles_current(), watch_tiles_count(), movie_active() ? "true" : "false",
          chonk_popin_visible() ? "true" : "false", now, ui_controls_page(), ui_controls_count(), lv_disp_get_inactive_time(nullptr), *g_frame,
-         (g_px_flushed - last_px) * 1000 / dt, (g_flushes - last_fl) * 1000 / dt, T.out ? "true" : "false");
+         (g_px_flushed - last_px) * 1000 / dt, (g_flushes - last_fl) * 1000 / dt, T.out ? "true" : "false",
+         setup_screen_visible() ? "true" : "false", g_setup_requested ? "true" : "false");
   last_t = now, last_px = g_px_flushed, last_fl = g_flushes;
 }
 
@@ -350,6 +368,20 @@ static void command(char *line) {
       g_boot_down = false;
       pump(120);
     }
+  } else if (!strcmp(cmd, "demo_tick")) {
+    AgentsState ag;
+    PopinEvent ev;
+    const bool pop = demo_agents((uint32_t)a, ag, &ev);
+    ui_on_sys(demo_sys((uint32_t)a));
+    ui_on_agents(ag);
+    if (pop) ui_on_event(ev);
+    pump(60);
+  } else if (!strcmp(cmd, "setup_screen")) {
+    char how[8] = "show";
+    sscanf(line, "%*s %7s", how);
+    if (!strcmp(how, "hide")) setup_screen_hide();
+    else setup_screen_show("HomeBot-Setup-1A2B", "48213907", "http://192.168.4.1");
+    pump(60);
   } else if (!strcmp(cmd, "shake")) {  // shake left|right|up|down: a confirmed double flick
     char dir[8] = "";
     sscanf(line, "%*s %7s", dir);

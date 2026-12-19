@@ -43,3 +43,9 @@ int ui_controls_page();
 int ui_controls_count();
 // A confirmed double flick (flick.h); the emulator calls it for "shake left" and so on.
 void ui_flick(int dir);
+
+// Cinema lights scene: dim every light that is on to 20%; the next call puts each back as it was.
+// Lights only (plugs and metered devices are never touched).
+enum { UI_SCENE_NONE = 0, UI_SCENE_DIMMED = 1, UI_SCENE_RESTORED = 2 };
+int ui_dim_scene_toggle();
+void ui_dim_scene_restore();

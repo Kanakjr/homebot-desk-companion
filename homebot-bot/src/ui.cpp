@@ -24,6 +24,7 @@
 #include "companion.h"
 #include "ctx_types.h"
 #include "chonk_popin.h"
+#include "provision.h"
 #include "hold_confirm.h"
 #include "pixel_ui.h"
 #include "watch_screens.h"
@@ -1627,6 +1628,61 @@ static void mac_chonk_tick_cb(lv_timer_t *) {
   if (mac_chonk) lv_obj_invalidate(mac_chonk);
 }
 
+static lv_obj_t *need_chip, *need_label;
+
+static int waiting_agent() {
+  for (int i = 0; i < s_agents.count && i < 4; i++)
+    if (s_agents.sessions[i].state == AGENT_WAITING) return i;
+  return -1;
+}
+
+// Bring the waiting agent's terminal forward (Mac side). Returns false if none is waiting.
+static bool focus_waiting_agent() {
+  const int i = waiting_agent();
+  if (i < 0) return false;
+  companion_focus_session(s_agents.sessions[i].id);
+  char b[48];
+  snprintf(b, sizeof b, "Opening %s", s_agents.sessions[i].repo);
+  show_toast(b, true, ICON_COMPUTER);
+  return true;
+}
+
+static void need_chip_cb(lv_event_t *) {
+  s_last_touch = lv_tick_get();
+  focus_waiting_agent();
+}
+
+// Stepped pulse at 4 Hz: a smooth lv_anim repaints the pill every frame (~300 kpx/s on an idle home).
+static lv_timer_t *need_timer;
+static void need_pulse_cb(lv_timer_t *) {
+  static const lv_opa_t STEP[] = {255, 215, 165, 130, 165, 215};
+  static uint8_t k;
+  if (need_chip) lv_obj_set_style_bg_opa(need_chip, STEP[k++ % 6], 0);
+}
+
+static void refresh_need_chip() {
+  if (!need_chip) return;
+  const int i = waiting_agent();
+  const bool show = i >= 0;
+  const bool shown = !lv_obj_has_flag(need_chip, LV_OBJ_FLAG_HIDDEN);
+  if (show) {
+    char b[48];
+    snprintf(b, sizeof b, "Needs you: %s", s_agents.sessions[i].repo);
+    lv_label_set_text(need_label, b);
+  }
+  if (show == shown) return;
+  // The pill takes the avatar caption's place (same spot): hide the caption while it shows.
+  if (hero_sub) lv_obj_set_style_opa(hero_sub, show ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+  if (show) {
+    lv_obj_clear_flag(need_chip, LV_OBJ_FLAG_HIDDEN);
+    if (!need_timer) need_timer = lv_timer_create(need_pulse_cb, 250, nullptr);
+  } else {
+    if (need_timer) lv_timer_del(need_timer), need_timer = nullptr;
+    lv_obj_set_style_bg_opa(need_chip, LV_OPA_COVER, 0);
+    lv_obj_add_flag(need_chip, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
 static void build_mac(lv_obj_t *t) {
   mac_rings = mk_blank(t);
   lv_obj_set_size(mac_rings, SCR, SCR);
@@ -1721,6 +1777,23 @@ static void build_mac(lv_obj_t *t) {
   hero_last_ms = lv_tick_get();
   hero_update_text();
   lv_timer_create(mac_chonk_tick_cb, 300, nullptr);
+
+  // "Needs you": an agent is waiting for input. Pulses while any session waits (the pop-in only lasts
+  // 45 s); a tap brings that session's terminal forward on the Mac. Focus only: never approves anything.
+  need_chip = mk_blank(t);
+  lv_obj_set_size(need_chip, 224, 70);  // 19 x 7.1 mm (audit scale): clears the 7 mm minimum
+  lv_obj_align(need_chip, LV_ALIGN_CENTER, 0, 110);  // the avatar caption's spot, above the small cat
+  lv_obj_set_style_radius(need_chip, 35, 0);
+  lv_obj_set_style_bg_color(need_chip, lv_color_hex(0xf59e0b), 0);
+  lv_obj_set_style_bg_opa(need_chip, LV_OPA_COVER, 0);
+  lv_obj_add_flag(need_chip, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_ext_click_area(need_chip, 10);
+  lv_obj_add_event_cb(need_chip, need_chip_cb, LV_EVENT_CLICKED, nullptr);
+  need_label = mk_label(need_chip, "", F_S, lv_color_hex(0x1a1208));
+  lv_label_set_long_mode(need_label, LV_LABEL_LONG_DOT);
+  lv_obj_set_width(need_label, 200);
+  lv_obj_set_style_text_align(need_label, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_center(need_label);
 }
 
 // ======================================================================
@@ -2254,14 +2327,16 @@ static void app_back() {
 // (it also leaves the Cinema app). On home, a short press goes back into a film that is still on
 // (the Cinema app was left with BOOT or the edge swipe); otherwise it just wakes the screen.
 #define BTN_LONG_MS 700
+#define BTN_SETUP_HINT_MS 2500
+#define BTN_SETUP_MS 5000
 static void button_tick_cb(lv_timer_t *) {
   static uint8_t hist;          // last samples, 1 = down (20 ms apart: 3 in a row debounces)
-  static bool down, long_done;
+  static bool down, long_done, setup_hint, setup_done;
   static uint32_t down_at;
   hist = (uint8_t)((hist << 1) | board_boot_button());
   const uint32_t now = lv_tick_get();
   if (!down && (hist & 7) == 7) {
-    down = true, long_done = false, down_at = now;
+    down = true, long_done = false, setup_hint = false, setup_done = false, down_at = now;
     lv_disp_trig_activity(nullptr);
     s_last_touch = now;
   } else if (down && !long_done && now - down_at >= BTN_LONG_MS) {
@@ -2269,13 +2344,58 @@ static void button_tick_cb(lv_timer_t *) {
     if (movie_active()) movie_dismiss();
     if (s_screen != UI_MAC) open_screen(UI_MAC, 0, 0, false);
     show_toast("Home", true, ICON_HOME);
+  } else if (down && long_done && !setup_hint && now - down_at >= BTN_SETUP_HINT_MS) {
+    setup_hint = true;
+    show_toast("Keep holding: setup", true, ICON_WIFI);
+  } else if (down && long_done && !setup_done && now - down_at >= BTN_SETUP_MS) {
+    setup_done = true;
+    provision_request_setup();  // setup network + open settings page for 10 minutes
   } else if (down && (hist & 7) == 0) {
     down = false;
     if (!long_done && s_awake) {
-      if (s_screen == UI_MAC && !movie_active()) movie_resume();
-      else app_back();
+      if (s_screen == UI_MAC && !movie_active()) {
+        if (!movie_resume()) focus_waiting_agent();  // a film first, else the agent that needs you
+      } else {
+        app_back();
+      }
     }
   }
+}
+
+// ---------- Cinema lights scene ----------
+#define SCENE_DIM_PCT 20
+struct SceneSaved {
+  char id[48];
+  int brightness;  // device scale, -1 unknown
+};
+static SceneSaved s_scene[HB_MAX_ENTITIES];
+static int s_scene_n = -1;  // -1: not dimmed
+
+int ui_dim_scene_toggle() {
+  if (s_scene_n >= 0) {
+    ui_dim_scene_restore();
+    return UI_SCENE_RESTORED;
+  }
+  int n = 0;
+  for (int i = 0; i < s_server.entity_count; i++) {
+    const HbEntity &e = s_server.entities[i];
+    if (e.kind != EntityKind::Light || !e.on || hb_metered_only_id(e.id)) continue;
+    const int target = LV_MAX(1, (e.bmax * SCENE_DIM_PCT + 50) / 100);
+    strlcpy(s_scene[n].id, e.id, sizeof s_scene[n].id);
+    s_scene[n].brightness = e.brightness;
+    n++;
+    if (e.brightness < 0 || e.brightness > target) hb_set_light(e.id, target);
+  }
+  if (!n) return UI_SCENE_NONE;
+  s_scene_n = n;
+  return UI_SCENE_DIMMED;
+}
+
+void ui_dim_scene_restore() {
+  if (s_scene_n < 0) return;
+  for (int i = 0; i < s_scene_n; i++)
+    if (s_scene[i].brightness > 0) hb_set_light(s_scene[i].id, s_scene[i].brightness);
+  s_scene_n = -1;
 }
 
 // Double flicks (flick.h). App actions only: nothing here switches a light or a plug.
@@ -2454,6 +2574,7 @@ void ui_on_context(const ContextState &ctx) {
 void ui_on_agents(const AgentsState &ag) {
   s_agents = ag;
   refresh_agent_dots();
+  refresh_need_chip();
   if (mac_chonk) lv_obj_invalidate(mac_chonk);
   if (hero_open) hero_update_text();
   if (s_screen == UI_CREW) render_crew();
@@ -2462,6 +2583,7 @@ void ui_on_agents(const AgentsState &ag) {
 // Tapping a pop-in opens what it is about and tells the hub it was seen.
 static void popin_tapped(const PopinEvent &ev) {
   companion_seen(ev.kind);
+  if (!strcmp(ev.kind, "agent_waiting") && ev.id[0]) companion_focus_session(ev.id);  // focus, never approve
   if (movie_active()) return;
   const char *t = ev.target;
   const int s = !strcmp(t, "crew") ? UI_CREW
