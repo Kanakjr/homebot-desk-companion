@@ -6,6 +6,7 @@
 #include <time.h>
 #include <stdlib.h>
 #include "cat.h"
+#include "chonk_cat_stencils.h"
 #include "face.h"
 #include "fast_ring.h"
 #include "pixel_ui.h"
@@ -33,7 +34,10 @@ static void companion_ambience(const char *p) { printf("[sim] ambience %s\n", p)
 
 enum RingMode { RING_PROGRESS, RING_VOLUME };
 
-static lv_obj_t *root, *ring, *title_l, *info_l, *preview, *preview_l, *vol_l, *amb_l, *next_chip;
+static lv_obj_t *root, *ring, *mv_chonk, *title_l, *info_l, *preview, *preview_l, *vol_l, *amb_l, *next_chip;
+static uint8_t mv_chonk_step = 0;
+static uint32_t mv_happy_until = 0;
+static bool mv_sleeping = false;
 static lv_obj_t *s_home;
 static int s_home_dy;
 static int s_root_index;
@@ -126,9 +130,33 @@ static void render() {
   if (!strcmp(s_np.kind, "episode") && near_end) lv_obj_clear_flag(next_chip, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(next_chip, LV_OBJ_FLAG_HIDDEN);
 
-  // Paused: Pumpkin dozes off (after a moment, so a quick pause-play doesn't flicker).
-  cat_force_base(paused() && now - s_paused_at > SLEEP_AFTER_MS ? "sleep" : "idle");
+  // Paused: Stepped Chonk Cat loafs asleep (after a moment, so a quick pause-play doesn't flicker).
+  const bool want_sleep = paused() && now - s_paused_at > SLEEP_AFTER_MS;
+  if (want_sleep != mv_sleeping) {
+    mv_sleeping = want_sleep;
+    if (mv_chonk) lv_obj_invalidate(mv_chonk);
+  }
+  mv_chonk_step++;
+  if (mv_chonk) lv_obj_invalidate(mv_chonk);
   lv_label_set_text_fmt(vol_l, "%d", s_np.vol < 0 ? 100 : s_np.vol);
+}
+
+static void mv_chonk_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  const uint32_t now = lv_tick_get();
+  ChonkFrameId fid;
+  if (mv_sleeping) fid = CHONK_SLEEP_0;
+  else if ((int32_t)(now - mv_happy_until) < 0) fid = (mv_chonk_step & 1) ? CHONK_HAPPY_0 : CHONK_HAPPY_1;
+  else {
+    static const ChonkFrameId SEQ[] = {CHONK_IDLE_0, CHONK_IDLE_0, CHONK_IDLE_1, CHONK_BLINK};
+    fid = SEQ[mv_chonk_step % 4];
+  }
+  int16_t dy = mv_sleeping ? ((mv_chonk_step & 1) ? 2 : 0) : 0;
+  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 + dy, 14,
+                      C_PUMPKIN, lv_color_hex(0xfde68a), false);
 }
 
 static void build_ui();
@@ -137,21 +165,17 @@ static void activate() {
   if (s_active) return;
   if (!root) build_ui();
   s_active = true;
+  mv_sleeping = false;
+  mv_happy_until = lv_tick_get() + 1400;
   lv_obj_clear_flag(root, LV_OBJ_FLAG_HIDDEN);
-  cat_attach(root, 0, CAT_DY, true);
   set_ring_mode(RING_PROGRESS);
-  cat_play("happy");
   if (s_on_change) s_on_change();
-  face_look(true, 0, -0.85f);  // watching "the screen" with you
 }
 
 static void deactivate() {
   if (!s_active) return;
   s_active = false;
   lv_obj_add_flag(root, LV_OBJ_FLAG_HIDDEN);
-  cat_force_base(nullptr);
-  face_look(false);
-  cat_attach(s_home, 0, s_home_dy);
   if (s_on_change) s_on_change();
 }
 
@@ -165,7 +189,7 @@ static void centre_cb(lv_event_t *e) {
     strcpy(s_np.state, to_pause ? "paused" : "playing");
     if (to_pause) s_paused_at = lv_tick_get();
     companion_cmd(to_pause ? "pause" : "play");
-    cat_play(to_pause ? "ear" : "happy");
+    if (!to_pause) mv_happy_until = lv_tick_get() + 1200;
     render();
   } else if (code == LV_EVENT_LONG_PRESSED) {
     s_dismissed = true;  // back to the pages until playback changes
@@ -368,7 +392,13 @@ static void build_ui() {
   lv_obj_add_event_cb(ring, ring_cb, LV_EVENT_RELEASED, nullptr);
   lv_obj_add_event_cb(ring, ring_cb, LV_EVENT_PRESS_LOST, nullptr);
 
-  // The cat sits here while movie mode is on (cat_attach); this circle catches taps on it.
+  // Warm-amber Stepped Chonk Cat replaces v1 Pumpkin inside Movie/Cinema mode.
+  mv_chonk = blank(root);
+  lv_obj_set_size(mv_chonk, 184, 156);
+  lv_obj_align(mv_chonk, LV_ALIGN_CENTER, 0, CAT_DY);
+  lv_obj_clear_flag(mv_chonk, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(mv_chonk, mv_chonk_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+
   lv_obj_t *centre = blank(root);
   lv_obj_set_size(centre, 210, 210);
   lv_obj_set_style_radius(centre, LV_RADIUS_CIRCLE, 0);
