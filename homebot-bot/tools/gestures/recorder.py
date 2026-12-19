@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Record labelled IMU takes from the board, for designing tap / knock / flick gestures.
+"""Record tap gestures from the board in one guided session.
 
   uv run --with pyserial tools/gestures/recorder.py            # board on the first /dev/cu.usbmodem*
   python3 tools/gestures/recorder.py --fake                    # no board: synthetic taps (to try the tool)
 
-Open http://127.0.0.1:8490 : a live plot of the accelerometer and gyro, a list of gestures, and a Record
-button. Pick a gesture, press Record, do it 5 times about a second apart. Each take is saved as
-build/gestures/<label>/<time>.csv (t_us, ax, ay, az, gx, gy, gz in g and deg/s). Record the "noise"
-labels too (typing, mouse, a bump on the desk): a gesture is only useful if those never look like it.
-Then: python3 tools/gestures/analyze.py
+Open http://127.0.0.1:8490 and press Start. It is one continuous recording: the page shows one gesture at a
+time in big letters and counts your taps live. Do it 5 times, about a second apart; after the 5th it waits a
+moment and moves on by itself. The "noise" steps (typing, mouse, bumping the desk) just run for 10 s while
+you do that normally. Redo repeats the current gesture; Skip moves on.
 
-The board side is src/imu_stream.cpp: "imu on" starts ~500 Hz raw lines "I,t_us,ax,ay,az,gx,gy,gz".
+At the end (or Stop) the whole recording is saved to build/gestures-sessions/<time>.csv with a label
+column, and split per gesture into build/gestures/<label>/<time>.csv. Then: python3 tools/gestures/analyze.py
+
+The board side is src/imu_stream.cpp: "imu on" streams ~500 Hz raw lines "I,t_us,ax,ay,az,gx,gy,gz".
 """
 import argparse
 import collections
@@ -25,43 +27,56 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LSB_G, LSB_DPS = 4096.0, 64.0
-LABELS = [
-    ("tap-right", "Tap the right side of the case"),
-    ("tap-left", "Tap the left side"),
-    ("tap-top", "Tap the top edge"),
-    ("tap-bottom", "Tap the bottom edge"),
-    ("knock-back", "Knock on the back / the monitor behind it"),
-    ("double-tap-right", "Two quick taps on the right side"),
-    ("flick-up", "Flick the board up (if not mounted)"),
-    ("noise-typing", "Just type normally for the take"),
-    ("noise-mouse", "Use the mouse / trackpad normally"),
-    ("noise-desk", "Bump the desk, put a mug down"),
-    ("noise-screen-tap", "Tap the touch screen normally"),
+EVT_JERK_G = 0.15   # live tap counter: sample-to-sample accel change (rest noise is ~0.002 g)
+EVT_GAP_US = 120_000
+
+# (label, what to do, how: "taps" counts to 5 / "timed" runs 10 s)
+STEPS = [
+    ("tap-right", "Tap the RIGHT side of the board", "taps"),
+    ("tap-left", "Tap the LEFT side", "taps"),
+    ("tap-top", "Tap the TOP edge", "taps"),
+    ("tap-bottom", "Tap the BOTTOM edge", "taps"),
+    ("knock-back", "Knock on the monitor right BEHIND the board", "taps"),
+    ("double-tap-right", "DOUBLE-tap the right side (tap-tap)", "taps"),
+    ("noise-typing", "Just type normally", "timed"),
+    ("noise-mouse", "Use the mouse / trackpad normally", "timed"),
+    ("noise-desk", "Bump the desk, put a mug down", "timed"),
+    ("noise-screen-tap", "Tap the touch screen like you normally would", "timed"),
 ]
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "build", "gestures")
+SESS = os.path.join(ROOT, "build", "gestures-sessions")
 
 
 class Stream:
-    """Latest samples (ring) plus an optional capture list."""
-
     def __init__(self):
         self.lock = threading.Lock()
-        self.ring = collections.deque(maxlen=500 * 6)  # 6 s
-        self.capture = None
+        self.ring = collections.deque(maxlen=500 * 6)
         self.rate = 0.0
         self.count = 0
         self.last_rx = 0.0
         self.status = "starting"
+        self.prev = None
+        self.events = collections.deque(maxlen=200)  # t_us of live-detected taps
+        self.session = None  # list of samples while recording
+        self.marks = []  # (t_us, label): label applies from t_us until the next mark
 
     def add(self, s):
         with self.lock:
+            if self.prev is not None:
+                j = math.dist(s[1:4], self.prev[1:4])
+                if j >= EVT_JERK_G and (not self.events or s[0] - self.events[-1] > EVT_GAP_US):
+                    self.events.append(s[0])
+            self.prev = s
             self.ring.append(s)
             self.count += 1
             self.last_rx = time.time()
-            if self.capture is not None:
-                self.capture.append(s)
+            if self.session is not None:
+                self.session.append(s)
+
+    def now_us(self):
+        return self.prev[0] if self.prev else 0
 
 
 def parse(line):
@@ -108,72 +123,151 @@ def serial_reader(st, port):
 
 
 def fake_reader(st):
-    """Synthetic 500 Hz stream: gravity on -z, sensor noise, and a tap-like burst every ~1.3 s."""
+    """Synthetic 500 Hz stream: gravity on -x, noise, and a tap-like burst every ~1.1 s."""
     st.status = "fake board"
     t0 = time.time()
     k = 0
     next_tap = 1.0
-    axis_cycle = [(0, 1), (0, -1), (1, 1), (1, -1), (2, 1)]
-    a_i = 0
     while True:
         now = time.time() - t0
         while k / 500 < now:
             tt = k / 500
-            ax, ay, az = random.gauss(0, 0.004), random.gauss(0, 0.004), -1 + random.gauss(0, 0.004)
+            ax, ay, az = -1 + random.gauss(0, 0.002), random.gauss(0, 0.002), random.gauss(0, 0.002)
             gx, gy, gz = (random.gauss(0, 0.3) for _ in range(3))
             dt = tt - next_tap
             if 0 <= dt < 0.06:
-                axis, sign = axis_cycle[a_i % 5]
-                amp = 1.6 * math.exp(-dt / 0.008) * math.cos(2 * math.pi * 90 * dt) * sign
-                if axis == 0:
-                    ax += amp; gy += 60 * amp
-                elif axis == 1:
-                    ay += amp; gx -= 60 * amp
-                else:
-                    az += amp
+                amp = 1.2 * math.exp(-dt / 0.008) * math.cos(2 * math.pi * 90 * dt)
+                ay += amp
+                gx += 50 * amp
             elif dt >= 0.06:
-                next_tap += 1.3
-                a_i += 1
+                next_tap += 1.1
             st.add((int(tt * 1e6), ax, ay, az, gx, gy, gz))
             k += 1
         time.sleep(0.01)
 
 
+def save_session(st):
+    """Write the whole session (with labels) and one file per gesture. Returns a summary."""
+    with st.lock:
+        data, marks = st.session or [], list(st.marks)
+        st.session, st.marks = None, []
+    if not data or not marks:
+        return {"ok": False, "error": "nothing recorded"}
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    rows, mi = [], 0
+    for s in data:  # marks are in time order: walk them alongside the samples
+        while mi + 1 < len(marks) and marks[mi + 1][0] <= s[0]:
+            mi += 1
+        rows.append((s, marks[mi][1] if s[0] >= marks[0][0] else "_gap"))
+    os.makedirs(SESS, exist_ok=True)
+    path = os.path.join(SESS, stamp + ".csv")
+    with open(path, "w") as f:
+        f.write("t_us,ax,ay,az,gx,gy,gz,label\n")
+        for s, lab in rows:
+            f.write("%d,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f,%s\n" % (*s, lab))
+    per = collections.defaultdict(list)
+    for s, lab in rows:
+        if not lab.startswith("_"):
+            per[lab].append(s)
+    for lab, ss in per.items():
+        os.makedirs(os.path.join(OUT, lab), exist_ok=True)
+        with open(os.path.join(OUT, lab, stamp + ".csv"), "w") as f:
+            f.write("t_us,ax,ay,az,gx,gy,gz\n")
+            for s in ss:
+                f.write("%d,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f\n" % s)
+    return {"ok": True, "file": os.path.relpath(path, ROOT), "samples": len(data),
+            "gestures": {lab: round(len(ss) / 500, 1) for lab, ss in per.items()}}
+
+
 PAGE = r"""<!doctype html><html><head><meta charset=utf-8><title>Gesture recorder</title>
 <meta name=viewport content="width=device-width,initial-scale=1"><style>
-body{margin:0;background:#0b0a10;color:#ece8e3;font:15px system-ui;display:grid;grid-template-columns:300px 1fr;height:100vh}
-aside{padding:18px;border-right:1px solid #2a2633;overflow:auto}main{padding:18px;display:flex;flex-direction:column;gap:12px}
-h1{font-size:18px;margin:0 0 4px}.muted{color:#8a847e;font-size:13px}
-label{display:block;padding:8px 10px;border-radius:10px;margin:4px 0;cursor:pointer;background:#14121a}
-label:has(input:checked){outline:2px solid #f5b971}label input{margin-right:8px}label small{display:block;color:#8a847e;margin-left:24px}
-.n{float:right;color:#f5b971;font-weight:700}
-button{padding:14px;border:0;border-radius:12px;background:#f5b971;color:#1a1208;font:700 16px system-ui;cursor:pointer;width:100%;margin-top:10px}
-button:disabled{opacity:.5}canvas{width:100%;flex:1;background:#0f0d14;border-radius:14px}
-#msg{font-size:20px;font-weight:700;min-height:28px;color:#f5b971}.legend span{margin-right:14px}
-</style></head><body><aside><h1>Gesture recorder</h1><div class=muted id=st>...</div>
-<div id=labels></div><div class=muted style="margin-top:8px">Take length <input id=secs type=number value=7 min=2 max=30 style="width:50px"> s</div>
-<button id=rec>Record take</button><div class=muted style="margin-top:10px">Do the gesture 5 times about 1 s apart. Hold still before and after.</div></aside>
-<main><div id=msg></div><div class="legend muted"><span style=color:#ff6b6b>ax</span><span style=color:#5fd4e6>ay</span><span style=color:#a3e635>az</span>
-<span style=color:#f5b971>|jerk|</span><span style=color:#c084fc>|gyro|/200</span></div><canvas id=c></canvas><div class=muted id=last></div></main>
+body{margin:0;background:#0b0a10;color:#ece8e3;font:16px system-ui;display:flex;flex-direction:column;height:100vh}
+header{padding:14px 20px;display:flex;gap:14px;align-items:center;border-bottom:1px solid #2a2633}
+header .muted{margin-left:auto}.muted{color:#8a847e;font-size:13px}
+#stage{padding:22px 20px 8px;text-align:center}
+#step{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#8a847e}
+#what{font-size:clamp(26px,4.5vw,44px);font-weight:750;margin:8px 0 4px;line-height:1.15}
+#hint{color:#a8a29b;min-height:22px}
+#dots{display:flex;gap:14px;justify-content:center;margin:18px 0 6px}
+#dots i{width:34px;height:34px;border-radius:50%;border:2px solid #3a3642;transition:.15s}
+#dots i.on{background:#f5b971;border-color:#f5b971;box-shadow:0 0 18px #f5b97188}
+#bar{height:8px;border-radius:4px;background:#1b1823;max-width:420px;margin:18px auto 0;overflow:hidden;display:none}
+#bar b{display:block;height:100%;width:0;background:#5fd4e6;transition:width .2s linear}
+.btns{display:flex;gap:10px;justify-content:center;margin:16px 0 4px}
+button{padding:12px 22px;border:0;border-radius:12px;font:650 15px system-ui;cursor:pointer;background:#1f1c25;color:#ece8e3}
+button.go{background:#f5b971;color:#1a1208;font-size:18px;padding:16px 34px}button:disabled{opacity:.35;cursor:default}
+canvas{flex:1;margin:10px 20px 18px;background:#0f0d14;border-radius:14px;min-height:160px}
+#list{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+#list span{font-size:12px;padding:4px 9px;border-radius:999px;background:#1b1823;color:#77716b}
+#list span.cur{background:#f5b971;color:#1a1208}#list span.done{color:#34d399}
+</style></head><body>
+<header><b>Gesture recorder</b><span class=muted id=st>…</span></header>
+<div id=stage>
+  <div id=step>One recording, one gesture at a time</div>
+  <div id=what>Press Start, then just follow the screen</div>
+  <div id=hint>Each tap gesture: 5 times, about a second apart. Hold still in between.</div>
+  <div id=dots></div><div id=bar><b></b></div>
+  <div class=btns><button class=go id=start>Start</button><button id=redo disabled>Redo this one</button>
+  <button id=skip disabled>Skip</button><button id=stop disabled>Stop &amp; save</button></div>
+  <div id=list></div>
+</div>
+<canvas id=c></canvas>
 <script>
-const L=__LABELS__;let counts={};
-function drawLabels(){document.getElementById('labels').innerHTML=L.map((l,i)=>`<label><input type=radio name=l value="${l[0]}" ${i?'':'checked'}>${l[0]}<span class=n>${counts[l[0]]||0}</span><small>${l[1]}</small></label>`).join('')}
-async function refresh(){const r=await (await fetch('/info')).json();counts=r.counts;const sel=document.querySelector('input[name=l]:checked')?.value;drawLabels();
-if(sel)document.querySelector(`input[value="${sel}"]`).checked=true;document.getElementById('st').textContent=r.status+' · '+r.rate.toFixed(0)+' Hz'}
-drawLabels();refresh();setInterval(refresh,3000);
-const cv=document.getElementById('c'),cx=cv.getContext('2d');
+const STEPS=__STEPS__, TARGET=5, GROUP_MS=450, DONE_QUIET_MS=1300, TIMED_MS=10000, GAP_MS=2200;
+let i=-1, phase='idle', phaseT=0, running=false;
+const $=id=>document.getElementById(id);
+function list(){ $('list').innerHTML=STEPS.map((s,k)=>`<span class="${k==i?'cur':k<i?'done':''}">${s[0]}</span>`).join('') }
+list();
+function dots(n){ $('dots').innerHTML=Array.from({length:TARGET},(_,k)=>`<i class="${k<n?'on':''}"></i>`).join('') }
+async function post(p,b){return (await fetch(p,{method:'POST',body:JSON.stringify(b||{})})).json()}
+function show(){
+  const s=STEPS[i]; $('step').textContent=`Gesture ${i+1} of ${STEPS.length} · ${s[0]}`;
+  $('what').textContent=s[1]; list();
+  if(s[2]=='taps'){ $('dots').style.display='flex'; $('bar').style.display='none'; dots(0) }
+  else { $('dots').style.display='none'; $('bar').style.display='block'; $('bar').firstChild.style.width='0' }
+}
+async function begin(k){
+  i=k; if(i>=STEPS.length) return finish();
+  show(); phase='gap'; phaseT=performance.now();
+  $('hint').textContent='Get ready…'; await post('/mark',{label:'_gap'});
+}
+async function go(){ phase='go'; phaseT=performance.now(); await post('/mark',{label:STEPS[i][0]});
+  $('hint').textContent= STEPS[i][2]=='taps' ? 'Go! 5 times, about a second apart' : 'Go! Keep doing it normally…' }
+async function finish(){
+  running=false; phase='idle'; ['redo','skip','stop'].forEach(b=>$(b).disabled=true); $('start').disabled=false;
+  $('start').textContent='Start again';
+  const r=await post('/session/stop'); $('step').textContent='Saved';
+  $('what').textContent=r.ok?'All done, thanks!':'Not saved: '+r.error;
+  $('hint').textContent=r.ok?r.file:''; $('dots').style.display='none'; $('bar').style.display='none'; i=STEPS.length; list();
+}
+$('start').onclick=async()=>{ const r=await post('/session/start'); if(!r.ok){$('hint').textContent=r.error;return}
+  running=true; $('start').disabled=true; ['redo','skip','stop'].forEach(b=>$(b).disabled=false); begin(0) };
+$('redo').onclick=async()=>{ await post('/redo'); begin(i) };
+$('skip').onclick=()=>begin(i+1);
+$('stop').onclick=finish;
+async function tick(){
+  const r=await (await fetch('/info')).json();
+  $('st').textContent=r.status+' · '+r.rate.toFixed(0)+' Hz';
+  if(!running) return;
+  const now=performance.now(), s=STEPS[i];
+  if(phase=='gap' && now-phaseT>GAP_MS) return go();
+  if(phase!='go') return;
+  if(s[2]=='timed'){ const f=Math.min(1,(now-phaseT)/TIMED_MS); $('bar').firstChild.style.width=(f*100)+'%';
+    if(f>=1) begin(i+1); return }
+  // group taps closer than GROUP_MS (so a double tap counts once)
+  const ev=r.events_ms; let groups=0,last=-1e9; for(const t of ev){ if(t-last>GROUP_MS) groups++; last=t }
+  dots(groups);
+  if(groups>=TARGET){ if(r.quiet_ms>DONE_QUIET_MS){ $('hint').textContent='Got it'; begin(i+1) } else $('hint').textContent='Got 5, hold still…' }
+}
+setInterval(tick,150);
+const cv=$('c'),cx=cv.getContext('2d');
 async function plot(){const r=await (await fetch('/recent')).json();const W=cv.width=cv.clientWidth*devicePixelRatio,H=cv.height=cv.clientHeight*devicePixelRatio;
 cx.clearRect(0,0,W,H);const n=r.length;if(n<2)return;const sx=W/(n-1);
-function line(f,col,sc,off){cx.strokeStyle=col;cx.lineWidth=1.5*devicePixelRatio;cx.beginPath();r.forEach((s,i)=>{const y=H*off-f(s,i)*sc*H;i?cx.lineTo(i*sx,y):cx.moveTo(0,y)});cx.stroke()}
-line(s=>s[1],'#ff6b6b',.12,.3);line(s=>s[2],'#5fd4e6',.12,.3);line(s=>s[3]+1,'#a3e635',.12,.3);
-line((s,i)=>i?Math.hypot(s[1]-r[i-1][1],s[2]-r[i-1][2],s[3]-r[i-1][3]):0,'#f5b971',.25,.75);
-line(s=>Math.hypot(s[4],s[5],s[6])/200,'#c084fc',.25,.95)}
+function line(f,col,sc,off){cx.strokeStyle=col;cx.lineWidth=1.5*devicePixelRatio;cx.beginPath();r.forEach((s,k)=>{const y=H*off-f(s,k)*sc*H;k?cx.lineTo(k*sx,y):cx.moveTo(0,y)});cx.stroke()}
+const m=k=>r.reduce((a,s)=>a+s[k],0)/n;const b=[0,m(1),m(2),m(3)];
+line(s=>s[1]-b[1],'#ff6b6b',.15,.35);line(s=>s[2]-b[2],'#5fd4e6',.15,.35);line(s=>s[3]-b[3],'#a3e635',.15,.35);
+line((s,k)=>k?Math.hypot(s[1]-r[k-1][1],s[2]-r[k-1][2],s[3]-r[k-1][3]):0,'#f5b971',.3,.9)}
 setInterval(plot,120);
-document.getElementById('rec').onclick=async()=>{const b=document.getElementById('rec'),m=document.getElementById('msg');
-const label=document.querySelector('input[name=l]:checked').value,secs=+document.getElementById('secs').value;b.disabled=true;
-for(let k=3;k>0;k--){m.textContent='Get ready… '+k;await new Promise(r=>setTimeout(r,700))}
-m.textContent='GO: '+label+' ×5';const r=await (await fetch('/take',{method:'POST',body:JSON.stringify({label,secs})})).json();
-m.textContent=r.ok?`Saved ${r.samples} samples, ${r.events} events seen`:'Failed: '+r.error;document.getElementById('last').textContent=r.file||'';b.disabled=false;refresh()};
 </script></body></html>"""
 
 
@@ -192,7 +286,7 @@ def make_handler(st):
 
         def do_GET(self):
             if self.path == "/":
-                b = PAGE.replace("__LABELS__", json.dumps(LABELS)).encode()
+                b = PAGE.replace("__STEPS__", json.dumps(STEPS)).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
@@ -202,36 +296,38 @@ def make_handler(st):
                     r = list(st.ring)[-1000:]  # last 2 s
                 self._json([[s[0], *[round(x, 4) for x in s[1:]]] for s in r[::2]])
             elif self.path == "/info":
-                counts = {lab: len(glob.glob(os.path.join(OUT, lab, "*.csv"))) for lab, _ in LABELS}
-                self._json({"status": st.status, "rate": st.rate, "counts": counts})
+                with st.lock:
+                    now = st.now_us()
+                    since = st.marks[-1][0] if st.marks else now
+                    ev = [(t - since) // 1000 for t in st.events if t >= since]
+                    quiet = (now - st.events[-1]) // 1000 if st.events else 10**9
+                self._json({"status": st.status, "rate": st.rate, "events_ms": ev, "quiet_ms": quiet,
+                            "recording": st.session is not None})
             else:
                 self._json({"error": "not found"}, 404)
 
         def do_POST(self):
-            if self.path != "/take":
-                return self._json({"error": "not found"}, 404)
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            label = str(req.get("label", ""))
-            if label not in dict(LABELS):
-                return self._json({"ok": False, "error": "unknown label"})
-            secs = max(2, min(30, float(req.get("secs", 7))))
-            with st.lock:
-                st.capture = []
-            time.sleep(secs)
-            with st.lock:
-                cap, st.capture = st.capture, None
-            if len(cap) < secs * 100:
-                return self._json({"ok": False, "error": f"only {len(cap)} samples: is the board streaming?"})
-            os.makedirs(os.path.join(OUT, label), exist_ok=True)
-            path = os.path.join(OUT, label, time.strftime("%Y%m%d-%H%M%S") + ".csv")
-            with open(path, "w") as f:
-                f.write("t_us,ax,ay,az,gx,gy,gz\n")
-                for s in cap:
-                    f.write("%d,%.5f,%.5f,%.5f,%.3f,%.3f,%.3f\n" % s)
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            from analyze import detect_events  # noqa: E402
-            ev = detect_events(cap)
-            return self._json({"ok": True, "samples": len(cap), "events": len(ev), "file": os.path.relpath(path, ROOT)})
+            if self.path == "/session/start":
+                if time.time() - st.last_rx > 1.5:
+                    return self._json({"ok": False, "error": "no data from the board: is it plugged in?"})
+                with st.lock:
+                    st.session, st.marks = [], [(st.now_us(), "_gap")]
+                return self._json({"ok": True})
+            if self.path == "/mark":
+                with st.lock:
+                    st.marks.append((st.now_us(), str(req.get("label", "_gap"))))
+                return self._json({"ok": True})
+            if self.path == "/redo":  # throw away the current gesture's segment
+                with st.lock:
+                    for k in range(len(st.marks) - 1, -1, -1):
+                        if not st.marks[k][1].startswith("_"):
+                            st.marks[k] = (st.marks[k][0], "_redo")
+                            break
+                return self._json({"ok": True})
+            if self.path == "/session/stop":
+                return self._json(save_session(st))
+            return self._json({"error": "not found"}, 404)
 
     return H
 
@@ -259,7 +355,7 @@ def main():
 
     threading.Thread(target=rate_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", a.http), make_handler(st))
-    print(f"recorder on http://127.0.0.1:{a.http}  ({'fake' if a.fake else 'board'}), takes -> {OUT}")
+    print(f"recorder on http://127.0.0.1:{a.http}  ({'fake' if a.fake else 'board'})")
     srv.serve_forever()
 
 
