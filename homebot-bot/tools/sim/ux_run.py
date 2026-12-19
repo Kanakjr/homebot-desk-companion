@@ -575,6 +575,26 @@ def run(url, out):
     e.fixture("movie_stop"); e.cmd("ff 300"); time.sleep(0.3)
     fx = [f for f in e.fx_since(mark) if "light.bedside" in f]
     e.check("app Cinema: when the film ends the dimmed lights are restored", any('"brightness":72' in f for f in fx), f"FX {fx}", "major")
+    # ---------- night sleep: always on by day; at night the panel sleeps after 10 min untouched ----------
+    e.fixture("agents_none"); e.fixture("movie_stop"); e.home(); e.cmd("night off"); e.cmd("ff 620000")
+    e.check("night sleep: by day the screen stays on however long it's idle", e.state()["bright"] > 0,
+            f"bright {e.state()['bright']}", "major")
+    e.cmd("tap 233 233"); e.cmd("ff 300"); e.cmd("night on"); e.cmd("ff 540000")
+    e.check("night sleep: at night, still on after 9 min untouched", e.state()["bright"] > 0,
+            f"bright {e.state()['bright']}", "minor")
+    e.cmd("ff 70000")
+    e.check("night sleep: at night, the panel sleeps after 10 min untouched", e.state()["bright"] == 0,
+            f"bright {e.state()['bright']}", "major")
+    scr = e.state()["screen"]
+    fx = fx_of("tap 233 330")
+    e.check("night sleep: a touch wakes it and does nothing else", e.state()["bright"] > 0 and not fx
+            and e.state()["screen"] == scr, f"bright {e.state()['bright']} FX {fx}", "critical")
+    e.fixture("agents"); e.cmd("ff 300"); e.cmd("ff 620000")
+    e.check("night sleep: never while an agent waits for input", e.state()["bright"] > 0,
+            f"bright {e.state()['bright']}", "major")
+    e.fixture("agents_none"); e.home(); e.fixture("movie_play_intro"); e.cmd("ff 620000")
+    e.check("night sleep: never while a film plays", e.state()["bright"] > 0, f"bright {e.state()['bright']}", "major")
+    e.fixture("movie_stop"); e.cmd("night auto"); e.cmd("ff 300"); e.home(); e.cmd("ff 300")
     # ---------- needs-you: an agent waits (fixture "agents": homebot-bot is waiting) ----------
     e.fixture("agents"); e.home(); e.cmd("ff 1500")
     e.shot("10_needs_you", "home while an agent waits: pulsing 'needs you' pill")

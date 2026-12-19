@@ -59,6 +59,11 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
 #ifndef HB_ALWAYS_ON
 #define HB_ALWAYS_ON          1
 #endif
+// Even when always on, the panel sleeps at night (NIGHT_START..NIGHT_END in ui.cpp) after this long
+// untouched, unless a film plays or an agent waits. Touch, BOOT or a lift wakes it. 0 = never.
+#ifndef HB_NIGHT_SLEEP_MS
+#define HB_NIGHT_SLEEP_MS     600000
+#endif
 #define HB_FACE_RETURN_MS     60000   // a static card (tiles, pet, idle music) goes home after this long untouched
 // A "live" card (Music while something plays, Crew while an agent works or waits) stays up while it
 // is showing something that changes, up to this long, then goes home anyway (AMOLED burn-in).

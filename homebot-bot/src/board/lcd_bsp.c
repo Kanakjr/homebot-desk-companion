@@ -287,12 +287,33 @@ static void lvgl_task(void *arg) {
   }
 }
 
+// QSPI write-command framing used by the SH8601 driver: 0x02 << 24 | cmd << 8
+#define QSPI_CMD(c) ((0x02 << 24) | ((c) << 8))
+static bool s_panel_asleep;
+static int64_t s_panel_sleep_change_us;
+
+// Level 0 also puts the panel to sleep (SLPIN: the AMOLED stops driving pixels; its memory is kept),
+// any other level wakes it first (SLPOUT). The controller wants 120 ms between the two.
 void board_set_brightness(uint8_t level) {
   if (!s_io) return;
-  // QSPI write-command framing used by the SH8601 driver: 0x02 << 24 | cmd << 8
-  int cmd = (0x02 << 24) | (0x51 << 8);
-  esp_lcd_panel_io_tx_param(s_io, cmd, &level, 1);
+  const int64_t since_ms = (esp_timer_get_time() - s_panel_sleep_change_us) / 1000;
+  if (level > 0 && s_panel_asleep) {
+    if (since_ms < 120) vTaskDelay(pdMS_TO_TICKS(120 - since_ms));
+    esp_lcd_panel_io_tx_param(s_io, QSPI_CMD(0x11), NULL, 0);  // SLPOUT
+    vTaskDelay(pdMS_TO_TICKS(10));                              // >= 5 ms before the next command
+    s_panel_asleep = false;
+    s_panel_sleep_change_us = esp_timer_get_time();
+  }
+  esp_lcd_panel_io_tx_param(s_io, QSPI_CMD(0x51), &level, 1);
+  if (level == 0 && !s_panel_asleep) {
+    if (since_ms < 120) vTaskDelay(pdMS_TO_TICKS(120 - since_ms));
+    esp_lcd_panel_io_tx_param(s_io, QSPI_CMD(0x10), NULL, 0);  // SLPIN
+    s_panel_asleep = true;
+    s_panel_sleep_change_us = esp_timer_get_time();
+  }
 }
+
+bool board_panel_asleep(void) { return s_panel_asleep; }
 
 void board_display_init(void) {
   lcd_id = read_lcd_id();

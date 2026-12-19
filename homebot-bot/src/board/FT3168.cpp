@@ -44,6 +44,9 @@ void Touch_Init(void)
   };
   ESP_ERROR_CHECK(i2c_param_config(TEST_I2C_PORT, &conf));
   ESP_ERROR_CHECK(i2c_driver_install(TEST_I2C_PORT, conf.mode,0,0,0));
+  // Ignore pulses shorter than 7 APB cycles (~90 ns) on SDA/SCL: the same filter setting
+  // muse-gadget-sdk uses on this board. The FT3168 shares the bus with the IMU and RTC.
+  i2c_filter_enable(TEST_I2C_PORT, 7);
 
   uint8_t data = 0x00;
   I2C_writr_buff(I2C_ADDR_FT3168,0x00,&data,1); //Switch to normal mode

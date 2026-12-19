@@ -19,7 +19,8 @@ bool board_lvgl_lock(int timeout_ms);  // -1 = wait forever
 void board_lvgl_unlock(void);
 
 // 0..255 panel brightness (AMOLED register 0x51).
-void board_set_brightness(uint8_t level);
+void board_set_brightness(uint8_t level);  // 0 also sleeps the panel (SLPIN); > 0 wakes it
+bool board_panel_asleep(void);
 
 // Rendering and touch counters since the last call (for the serial perf log).
 typedef struct {

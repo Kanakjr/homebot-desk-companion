@@ -53,9 +53,10 @@ static void perf_log() {
                 (unsigned long)p.touch_reads, (unsigned long)p.touch_gap_max_ms,
                 (unsigned long)(p.touch_reads ? p.touch_us_sum / p.touch_reads : 0),
                 (unsigned long)p.touch_errors, (unsigned long)p.touch_ghosts);
-  Serial.printf("[perf] internal heap free %u, lowest since boot %u\n",
+  Serial.printf("[perf] internal heap free %u, lowest since boot %u%s\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                board_panel_asleep() ? " | panel asleep" : "");
 }
 
 #ifdef HB_BENCH

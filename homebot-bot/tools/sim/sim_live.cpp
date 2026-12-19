@@ -73,7 +73,9 @@ static void fx(const char *fmt, ...) {
 }
 
 // ---- stubs for the board, the HomeBot REST client and the hub link: every outbound call is an FX ----
+static int g_bright = -1;
 extern "C" void board_set_brightness(uint8_t v) {
+  g_bright = v;
   static int last = -1;
   if (v != last) printf("BRIGHT %d\n", v), last = v;
 }
@@ -292,11 +294,11 @@ static void print_state() {
   const uint32_t now = lv_tick_get(), dt = now - last_t ? now - last_t : 1;
   printf("STATE {\"screen\":%d,\"tile\":%d,\"tiles\":%d,\"movie\":%s,\"popin\":%s,\"tick\":%u,"
          "\"card\":%d,\"cards\":%d,\"idle_ms\":%u,\"frame\":%u,\"px_per_s\":%ld,\"flushes_per_s\":%ld,\"touch\":%s,"
-         "\"setup_screen\":%s,\"setup_requested\":%s}\n",
+         "\"setup_screen\":%s,\"setup_requested\":%s,\"bright\":%d}\n",
          ui_current_screen(), watch_tiles_current(), watch_tiles_count(), movie_active() ? "true" : "false",
          chonk_popin_visible() ? "true" : "false", now, ui_controls_page(), ui_controls_count(), lv_disp_get_inactive_time(nullptr), *g_frame,
          (g_px_flushed - last_px) * 1000 / dt, (g_flushes - last_fl) * 1000 / dt, T.out ? "true" : "false",
-         setup_screen_visible() ? "true" : "false", g_setup_requested ? "true" : "false");
+         setup_screen_visible() ? "true" : "false", g_setup_requested ? "true" : "false", g_bright);
   last_t = now, last_px = g_px_flushed, last_fl = g_flushes;
 }
 
@@ -381,6 +383,11 @@ static void command(char *line) {
     sscanf(line, "%*s %7s", how);
     if (!strcmp(how, "hide")) setup_screen_hide();
     else setup_screen_show("HomeBot-Setup-1A2B", "48213907", "http://192.168.4.1");
+    pump(60);
+  } else if (!strcmp(cmd, "night")) {  // night on|off|auto
+    char w[8] = "";
+    sscanf(line, "%*s %7s", w);
+    ui_set_night_override(!strcmp(w, "on") ? 1 : !strcmp(w, "off") ? 0 : -1);
     pump(60);
   } else if (!strcmp(cmd, "shake")) {  // shake left|right|up|down: a confirmed double flick
     char dir[8] = "";

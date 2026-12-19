@@ -125,7 +125,11 @@ static float compass(float dx, float dy) {
   return a < 0 ? a + 360 : a;
 }
 
+static int s_night_override = -1;  // emulator: "night on|off"
+void ui_set_night_override(int v) { s_night_override = v; }
+
 static bool night_now() {
+  if (s_night_override >= 0) return s_night_override;
   time_t now = time(nullptr);
   if (now < 1700000000) return false;
   struct tm tm;
@@ -1394,8 +1398,12 @@ static uint8_t s_bright_level = 0;  // forces first apply on boot
 static lv_obj_t *cr_canvas, *cr_row[3], *cr_cat[3];
 static uint8_t cr_step_tick = 0;
 
+static int waiting_agent();
+
 static uint8_t target_brightness(uint32_t idle) {
 #if HB_ALWAYS_ON
+  // Night sleep: the panel itself sleeps (board_set_brightness(0) sends SLPIN).
+  if (HB_NIGHT_SLEEP_MS && night_now() && idle > HB_NIGHT_SLEEP_MS && !movie_active() && waiting_agent() < 0) return 0;
   uint8_t base = s_mac.bright >= 0
       ? (uint8_t)(SYNC_MIN_BRIGHT + (LV_CLAMP(0, s_mac.bright, 100) * (SYNC_MAX_BRIGHT - SYNC_MIN_BRIGHT)) / 100)
       : (uint8_t)DEFAULT_BRIGHT;
@@ -1427,6 +1435,7 @@ static void apply_brightness(uint8_t want) {
   else face_on_dim(want <= NIGHT_LEVEL);
   update_face();
   if (s_awake && !was_awake) {
+    lv_obj_invalidate(lv_scr_act());  // repaint everything: the panel may have slept
     face_on_wake();
     lv_indev_t *indev = lv_indev_get_next(nullptr);
     if (indev && lv_indev_get_obj_act()) lv_indev_wait_release(indev);

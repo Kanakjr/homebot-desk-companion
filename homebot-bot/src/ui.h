@@ -43,6 +43,8 @@ int ui_controls_page();
 int ui_controls_count();
 // A confirmed double flick (flick.h); the emulator calls it for "shake left" and so on.
 void ui_flick(int dir);
+// Emulator: force night on (1) / off (0) / back to the clock (-1).
+void ui_set_night_override(int v);
 
 // Cinema lights scene: dim every light that is on to 20%; the next call puts each back as it was.
 // Lights only (plugs and metered devices are never touched).
