@@ -401,7 +401,10 @@ static uint32_t s_last_wifi_attempt = 0;
 static void connect_wifi() {
   if (WiFi.status() == WL_CONNECTED) return;
   uint32_t now = millis();
-  if (s_last_wifi_attempt && (now - s_last_wifi_attempt < 5000)) return;
+  // While the setup network is up, a station scan or probe takes the one radio off its channel and
+  // drops phones joined to it: retry rarely then.
+  const uint32_t retry_ms = provision_ap_active() ? 60000 : 5000;
+  if (s_last_wifi_attempt && (now - s_last_wifi_attempt < retry_ms)) return;
   s_last_wifi_attempt = now;
 
   if (!settings_has_wifi()) {  // fresh board: the setup portal / Improv brings the network

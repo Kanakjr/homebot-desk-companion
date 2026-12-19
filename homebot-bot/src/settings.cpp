@@ -60,8 +60,13 @@ static void load_defaults(HbSettings &s) {
 #endif
   s.hb_port = HOMEBOT_PORT;
   s.comp_port = COMPANION_PORT;
+#ifdef HB_PUBLIC_BUILD
+  put(s.tz, sizeof s.tz, "UTC0");  // config.h's zone and never-switch ids are the author's desk, not yours
+  put(s.metered, sizeof s.metered, "");
+#else
   put(s.tz, sizeof s.tz, HB_TZ);
   put(s.metered, sizeof s.metered, HB_METERED_ONLY);
+#endif
 }
 
 #ifdef ARDUINO

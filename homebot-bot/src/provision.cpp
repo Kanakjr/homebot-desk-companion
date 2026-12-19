@@ -60,8 +60,43 @@ static bool has_secrets() { return settings().hb_key[0] || settings().comp_token
 
 static bool via_ap() { return s_ap && s_web.client().localIP() == WiFi.softAPIP(); }
 
+// Only our own names: blocks DNS rebinding (a page on evil.example re-pointed at the board's IP).
+static bool host_ok() {
+  String h = s_web.hostHeader();
+  const int colon = h.indexOf(':');
+  if (colon >= 0) h = h.substring(0, colon);
+  h.toLowerCase();
+  return h == AP_IP_STR || h == "homebot-bot.local" || h == "homebot-bot" ||
+         (WiFi.status() == WL_CONNECTED && h == WiFi.localIP().toString());
+}
+
+// Cross-site POSTs (a web page posting to homebot-bot.local in the background) carry another Origin.
+// Browsers always send Origin on POST; tools like curl send none, which is fine (they are not a browser
+// riding on a logged-in session).
+static bool origin_ok() {
+  if (!s_web.hasHeader("Origin")) return true;
+  String o = s_web.header("Origin");
+  o.toLowerCase();
+  String h = s_web.hostHeader();
+  h.toLowerCase();
+  return o == "http://" + h;
+}
+
 // True if this request may see and change settings; otherwise it has already been answered.
 static bool allowed() {
+  if (!host_ok()) {
+    if (via_ap()) {  // captive portal: a phone asking some other host goes to the page
+      s_web.sendHeader("Location", "http://" AP_IP_STR "/", true);
+      s_web.send(302, "text/plain", "");
+    } else {
+      s_web.send(400, "text/plain", "bad host");
+    }
+    return false;
+  }
+  if (s_web.method() == HTTP_POST && !origin_ok()) {
+    s_web.send(403, "text/plain", "cross-site request refused");
+    return false;
+  }
   if (via_ap()) return true;  // joining the setup network needs the password shown on the screen
   if (s_setup_mode) return true;
   if (settings().admin_pass[0]) {
@@ -173,7 +208,8 @@ static void schedule_restart() {
 
 static void page_save() {
   if (!allowed()) return;
-  HbSettings s = settings();
+  const HbSettings old = settings();
+  HbSettings s = old;
   copy_arg("ssid", s.wifi_ssid, sizeof s.wifi_ssid, false);
   copy_arg("pass", s.wifi_pass, sizeof s.wifi_pass, true);
   copy_arg("hb_host", s.hb_host, sizeof s.hb_host, false);
@@ -186,6 +222,15 @@ static void page_save() {
   if (s_web.hasArg("hb_port")) s.hb_port = (uint16_t)constrain(s_web.arg("hb_port").toInt(), 1, 65535);
   if (s_web.hasArg("c_port")) s.comp_port = (uint16_t)constrain(s_web.arg("c_port").toInt(), 1, 65535);
   if (!s.tz[0]) strlcpy(s.tz, "UTC0", sizeof s.tz);
+  // A saved secret never follows a changed destination: new host or network with the field left
+  // empty clears it, so nobody can point the board at their own server and receive the old key.
+  auto blank = [](const char *n) { return !s_web.hasArg(n) || !s_web.arg(n).length(); };
+  if (strcmp(s.wifi_ssid, old.wifi_ssid) && blank("pass")) s.wifi_pass[0] = 0;
+  const bool hb_moved = strcmp(s.hb_host, old.hb_host) || s.hb_port != old.hb_port;
+  if (hb_moved && blank("hb_key")) s.hb_key[0] = 0;
+  const char *oc = old.comp_host[0] ? old.comp_host : old.hb_host;
+  const char *nc = s.comp_host[0] ? s.comp_host : s.hb_host;
+  if ((strcmp(oc, nc) || s.comp_port != old.comp_port) && blank("c_token")) s.comp_token[0] = 0;
   settings_save(s);
   Serial.println("[setup] settings saved, restarting");
   String h = FPSTR(PAGE_HEAD);
@@ -233,8 +278,9 @@ static void page_update_upload() {
   if (u.status == UPLOAD_FILE_START) {
     s_upload_ok = false;
     // Same rule as the pages, checked without answering (the answer comes in page_update_done).
-    const bool ok = via_ap() || s_setup_mode ||
-                    (settings().admin_pass[0] ? s_web.authenticate("admin", settings().admin_pass) : !has_secrets());
+    const bool ok = host_ok() && origin_ok() &&
+                    (via_ap() || s_setup_mode ||
+                     (settings().admin_pass[0] ? s_web.authenticate("admin", settings().admin_pass) : !has_secrets()));
     if (!ok) return;
     Serial.printf("[setup] firmware upload %s\n", u.filename.c_str());
     s_upload_ok = Update.begin(UPDATE_SIZE_UNKNOWN);
@@ -267,6 +313,8 @@ static void web_start() {
   s_web.on("/scan", HTTP_GET, page_scan);
   s_web.on("/update", HTTP_POST, page_update_done, page_update_upload);
   s_web.onNotFound(page_not_found);
+  static const char *HDRS[] = {"Origin"};
+  s_web.collectHeaders(HDRS, 1);  // WebServer keeps only headers asked for before begin()
   s_web.begin();
   s_web_on = true;
   Serial.println("[setup] settings page on port 80");

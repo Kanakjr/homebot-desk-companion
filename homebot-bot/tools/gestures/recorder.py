@@ -82,7 +82,11 @@ def serial_reader(st, port):
     import serial  # pyserial: uv run --with pyserial ...
     while True:
         try:
-            with serial.Serial(port, 115200, timeout=0.2) as ser:
+            ser = serial.Serial()
+            ser.port, ser.baudrate, ser.timeout = port, 115200, 0.2
+            ser.dtr = ser.rts = False  # opening with DTR/RTS asserted can reset the ESP32-S3
+            ser.open()
+            with ser:
                 st.status = f"connected {port}"
                 ser.write(b"imu on\n")
                 last_on = time.time()

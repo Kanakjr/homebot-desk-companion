@@ -1,6 +1,8 @@
-# HomeBot Desk Companion (ESP32-S3 Watch OS 2.1 + Plugin Companion)
+# HomeBot Desk Companion: a mini companion for your desk
 
-A round **466×466 AMOLED** desk companion built like a **Samsung Galaxy Watch** for developers — powered by the **Stepped Chonk Cat** mascot, a unified **Pixel-Block LED** design language, and a **zero-reflash Python plugin architecture** with a localhost **Web Tile Store**.
+A round **466×466 AMOLED** that sits on your desk and shows your music, lights, movies and coding agents at a glance: a **Stepped Chonk Cat** mascot, a **Pixel-Block LED** design language, and a **zero-reflash Python plugin** companion on the Mac with a localhost **Web Tile Store**.
+
+**→ Install it from your browser: [kanakjr.github.io/homebot-desk-companion](https://kanakjr.github.io/homebot-desk-companion/)** (firmware 2.4, works out of the box in demo mode).
 
 > **Interactive Design Studios** (open directly in any browser):
 > - [`homebot-bot/docs/ui-v2/watch-os-blueprint.html`](homebot-bot/docs/ui-v2/watch-os-blueprint.html) — Watch OS spatial map, interactive D-pad simulator, Tile Store catalog & glyph auditor
