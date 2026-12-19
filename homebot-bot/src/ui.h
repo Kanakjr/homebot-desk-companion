@@ -5,6 +5,7 @@
 #include "homebot_api.h"
 #include "companion_types.h"
 #include "ctx_types.h"
+#include "tile_types.h"
 
 void ui_init();
 
@@ -19,12 +20,14 @@ void ui_on_sys(const MacStats &m);  // Mac health from the companion link
 void ui_on_context(const ContextState &ctx);
 void ui_on_agents(const AgentsState &ag);
 void ui_on_event(const PopinEvent &ev);
+void ui_on_tiles_meta(int count);
+void ui_on_tile(const TileData &tile);
 
 // True while the screen is on (the network task only polls then). Lock-free.
 bool ui_is_awake();
 
-// Screens: 0 = legacy Home, overlays include Lights/Room, Music, Mac (Avatar-First default), Clock/ActionWheel, Crew.
-enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_SCREEN_COUNT };
+// Screens: Watch OS layout (fixed Crew/Music/Pet + dynamic right Tile Carousel).
+enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_PET, UI_TILES, UI_SCREEN_COUNT };
 
 // Benchmark / simulator helpers (lock held by caller).
 void ui_bench_goto(int screen);      // animated, like a swipe

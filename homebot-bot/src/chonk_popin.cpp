@@ -49,20 +49,20 @@ void chonk_popin_init() {
 
   s_wrap = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(s_wrap);
-  lv_obj_set_size(s_wrap, 340, 146);
-  lv_obj_align(s_wrap, LV_ALIGN_BOTTOM_MID, 0, -18);
+  lv_obj_set_size(s_wrap, 340, 118);
+  lv_obj_align(s_wrap, LV_ALIGN_BOTTOM_MID, 0, -10);
   lv_obj_add_flag(s_wrap, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(s_wrap, tap_cb, LV_EVENT_CLICKED, nullptr);
 
   s_bubble = lv_obj_create(s_wrap);
   lv_obj_remove_style_all(s_bubble);
-  lv_obj_set_size(s_bubble, 300, 48);
+  lv_obj_set_size(s_bubble, 290, 40);
   lv_obj_align(s_bubble, LV_ALIGN_TOP_MID, 0, 0);
-  lv_obj_set_style_bg_color(s_bubble, lv_color_hex(0x1a1410), 0);
-  lv_obj_set_style_bg_opa(s_bubble, LV_OPA_90, 0);
+  lv_obj_set_style_bg_color(s_bubble, lv_color_hex(0x101118), 0);
+  lv_obj_set_style_bg_opa(s_bubble, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(s_bubble, s_body_col, 0);
   lv_obj_set_style_border_width(s_bubble, 2, 0);
-  lv_obj_set_style_radius(s_bubble, 14, 0);
+  lv_obj_set_style_radius(s_bubble, 4, 0);
 
   s_label = lv_label_create(s_bubble);
   lv_obj_set_style_text_font(s_label, &hb_inter_16, 0);

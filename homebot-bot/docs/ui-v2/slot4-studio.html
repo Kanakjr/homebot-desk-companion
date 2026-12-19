@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HomeBot UI v2 — Slot 4 (SWIPE ↓) Creative Studio</title>
+<style>
+  :root {
+    --bg: #09090c;
+    --panel: #131318;
+    --border: #23232d;
+    --text: #f3ece5;
+    --muted: #8b8580;
+    --accent: #e07a5f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header { margin-bottom: 22px; }
+  h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+  .sub { margin: 0; font-size: 14px; color: var(--muted); max-width: 720px; line-height: 1.5; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1.5px solid var(--border);
+    border-radius: 20px;
+    padding: 20px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .card:hover { border-color: #3f3f50; }
+  .card.picked { border-color: var(--accent); background: rgba(224,122,95,0.08); box-shadow: 0 0 26px rgba(224,122,95,0.16); }
+
+  .dial {
+    width: 240px; height: 240px; border-radius: 50%; background: #000;
+    box-shadow: 0 0 0 6px #1e1e26, 0 16px 36px rgba(0,0,0,0.7);
+    overflow: hidden; margin-bottom: 14px;
+  }
+  .dial canvas { width: 100%; height: 100%; display: block; }
+  .title { font-size: 15px; font-weight: 700; margin-bottom: 4px; text-align: center; }
+  .src {
+    font-size: 10.5px; font-weight: 700; color: #ffd166; background: #1d1d26;
+    padding: 2px 8px; border-radius: 99px; margin-bottom: 8px;
+  }
+  .desc { font-size: 12.5px; color: var(--muted); text-align: center; line-height: 1.45; min-height: 36px; }
+  .pill {
+    margin-top: 10px; font-size: 10.5px; font-weight: 700; padding: 4px 12px;
+    border-radius: 99px; background: #1e1e26; color: var(--muted); letter-spacing: 0.04em;
+  }
+  .card.picked .pill { background: var(--accent); color: #141012; }
+  .foot {
+    margin-top: 22px; padding: 14px 18px; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 14px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    font-size: 13px; color: var(--muted);
+  }
+  .foot strong { color: var(--text); }
+  button {
+    background: var(--accent); color: #141012; border: none; border-radius: 10px;
+    padding: 9px 18px; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Slot 4 (SWIPE ↓) — 6 Creative Pixel-Block Concepts</h1>
+    <p class="sub">
+      All HomeBot room scenes (<code>WORK</code>, <code>MOVIE</code>, <code>SLEEP</code>, <code>AIR</code>) live inside <strong>SWIPE → Room</strong>.
+      That frees up <strong>SWIPE ↓</strong> for something completely fresh, creative, and genuinely useful! Click your favorite below.
+    </p>
+  </header>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="foot">
+    <div id="picked-info">Selected: <strong>C · Live System Pulse &amp; Top Apps</strong></div>
+    <button onclick="copyPick()">Copy Choice</button>
+  </div>
+</div>
+
+<script>
+const F = {
+  idle_0:  { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  idle_1:  { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x002,0,0,0,0,0,0,0,0,0] },
+  happy_0: { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x60c,0x000,0x000], s:[0x404,0,0,0,0,0,0,0,0,0] },
+  work_0:  { b:[0x000,0x220,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+};
+
+function cls(ctx){ ctx.fillStyle='#000'; ctx.fillRect(0,0,466,466); }
+function pixelArc(ctx, r, sz, d0, d1, col, a=1){
+  const span = Math.max(0, d1-d0);
+  if(span<=0) return;
+  const circ = 2*Math.PI*r*(span/360);
+  const step = Math.max(sz+4, sz*1.45);
+  const n = Math.max(1, Math.floor(circ/step));
+  ctx.save(); ctx.globalAlpha=a; ctx.fillStyle=col;
+  for(let i=0;i<n;i++){
+    const deg = d0+((i+0.5)/n)*span, rad=(deg-90)*Math.PI/180;
+    const x=233+Math.cos(rad)*r, y=233+Math.sin(rad)*r;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(rad+Math.PI/2);
+    ctx.fillRect(-sz/2,-sz/2,sz,sz); ctx.restore();
+  }
+  ctx.restore();
+}
+function chonk(ctx, f, cx, cy, px, col, sp='#ffd166'){
+  const g = px>=18?2:px>=5?1:0;
+  const x0=cx-6*px+Math.floor(g/2), y0=cy-5*px+Math.floor(g/2);
+  for(let r=0;r<10;r++) for(let c=0;c<12;c++){
+    const bit=1<<(11-c);
+    if(f.b[r]&bit){ ctx.fillStyle=col; ctx.fillRect(x0+c*px,y0+r*px,px-g,px-g); }
+    else if(f.s[r]&bit){ ctx.fillStyle=sp; ctx.fillRect(x0+c*px,y0+r*px,px-g,px-g); }
+  }
+}
+
+// A: Pixel Pet / Desk Buddy Mode
+function drawPet(ctx, t, ms){
+  cls(ctx);
+  pixelArc(ctx,212,9,10,350,'#22242c',0.7);
+  pixelArc(ctx,212,9,10,10+340*0.76,'#34d399',1);
+  // Pixel floor line
+  ctx.fillStyle='#2a2c38';
+  for(let x=92;x<374;x+=14) ctx.fillRect(x,286,8,5);
+  // Bouncing pixel ball
+  const bx=310+Math.sin(ms/650)*26, by=266-Math.abs(Math.sin(ms/325))*34;
+  ctx.fillStyle='#ffd166'; ctx.fillRect(bx-8,by-8,16,16);
+  // Happy cat hopping
+  chonk(ctx, t%2?F.happy_0:F.idle_0, 200, 224-Math.abs(Math.sin(ms/400))*10, 12, '#e07a5f');
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 15px Inter,sans-serif'; ctx.fillText('VIBE LVL 7 · 4h 20m FOCUS',233,108);
+  [['PET','#f472b6',136],['PLAY','#ffd166',233],['BREW','#60a5fa',330]].forEach(([l,c,x])=>{
+    ctx.strokeStyle=c; ctx.lineWidth=2; ctx.strokeRect(x-38,320,76,34);
+    ctx.fillStyle=c; ctx.font='700 13px Inter,sans-serif'; ctx.fillText(l,x,342);
+  });
+}
+
+// B: Radial Pixel Equalizer / Ambient Wave
+function drawEq(ctx, t, ms){
+  cls(ctx);
+  const bars = 28;
+  for(let i=0;i<bars;i++){
+    const deg = (i/bars)*360, rad=(deg-90)*Math.PI/180;
+    const h = 1 + Math.floor((Math.sin(ms/260 + i*0.55)*0.5+0.5)*5);
+    const col = i%3===0?'#5fd4e6':i%3===1?'#a78bfa':'#34d399';
+    for(let k=0;k<h;k++){
+      const r = 136 + k*16;
+      const x = 233+Math.cos(rad)*r, y=233+Math.sin(rad)*r;
+      ctx.save(); ctx.translate(x,y); ctx.rotate(rad+Math.PI/2);
+      ctx.fillStyle=col; ctx.globalAlpha=0.55+k*0.09;
+      ctx.fillRect(-5,-5,10,10); ctx.restore();
+    }
+  }
+  chonk(ctx, t%2?F.happy_0:F.idle_0, 233, 224, 9, '#5fd4e6', '#a5f3fc');
+  ctx.textAlign='center';
+  ctx.fillStyle='#a5f3fc'; ctx.font='700 15px Inter,sans-serif'; ctx.fillText('VIBE · LO-FI',233,312);
+}
+
+// C: Live System Pulse & Top Apps (already in stats.py!)
+const wave = [14,18,15,22,30,26,19,21,28,36,24,18,15,17,25,22];
+function drawPulse(ctx, t, ms){
+  cls(ctx);
+  pixelArc(ctx,212,8,210,510,'#22242c',0.8);
+  pixelArc(ctx,212,8,210,210+300*0.28,'#34d399',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 15px Inter,sans-serif'; ctx.fillText('LIVE PULSE · 1.2 MB/s',233,100);
+  // Pixel sparkline bars
+  wave.forEach((v,i)=>{
+    const val = Math.max(4, Math.min(48, v + Math.round(Math.sin(ms/500+i)*5)));
+    const blocks = Math.max(1, Math.round(val/8));
+    const x = 104 + i*16;
+    for(let b=0;b<blocks;b++){
+      ctx.fillStyle = b>3?'#f59e0b':'#34d399';
+      ctx.fillRect(x, 204-b*14, 11, 10);
+    }
+  });
+  ctx.fillStyle='#2a2c38';
+  for(let x=94;x<372;x+=14) ctx.fillRect(x,226,6,3);
+  // Top 3 live apps from stats.py
+  [['Cursor','4.3%','#34d399',264],['OrbStack','1.5G','#60a5fa',302],['Spotify','0.8G','#a78bfa',340]].forEach(([n,v,c,y])=>{
+    ctx.textAlign='left'; ctx.fillStyle='#dcd6d0'; ctx.font='600 17px Inter,sans-serif'; ctx.fillText(n,102,y);
+    ctx.textAlign='right'; ctx.fillStyle=c; ctx.font='700 17px Inter,sans-serif'; ctx.fillText(v,364,y);
+  });
+}
+
+// D: Git & Build Streak Matrix
+function drawGit(ctx, t){
+  cls(ctx);
+  pixelArc(ctx,212,9,190,530,'#22242c',0.7);
+  pixelArc(ctx,212,9,190,190+340*0.82,'#34d399',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 15px Inter,sans-serif'; ctx.fillText('12-DAY BUILD STREAK',233,104);
+  const cols=10, rows=5, sz=18, gap=6;
+  const x0=233-(cols*sz+(cols-1)*gap)/2, y0=140;
+  const pal=['#181a22','#0e4429','#006d32','#26a641','#39d353'];
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    const lvl=((r*7+c*13+3)%5);
+    ctx.fillStyle=pal[lvl];
+    ctx.fillRect(x0+c*(sz+gap),y0+r*(sz+gap),sz,sz);
+  }
+  ctx.fillStyle='#f3ece5'; ctx.font='700 32px Inter,sans-serif'; ctx.fillText('14 COMMITS',233,316);
+  ctx.fillStyle='#8b8580'; ctx.font='600 15px Inter,sans-serif'; ctx.fillText('main · 16/16 tests · 0 leaks',233,348);
+}
+
+// E: Pixel LED Art Clock (Sculptural, NOT phone duplicate)
+function drawArtClock(ctx, t){
+  cls(ctx);
+  for(let i=0;i<60;i++){
+    const rad=(i*6-90)*Math.PI/180;
+    const major = i%5===0;
+    const lit = i<=32;
+    ctx.fillStyle = lit ? (i===32?'#e07a5f':'#f3ece5') : '#22242c';
+    const sz = major?10:5;
+    const x=233+Math.cos(rad)*208, y=233+Math.sin(rad)*208;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(rad+Math.PI/2);
+    ctx.fillRect(-sz/2,-sz/2,sz,sz); ctx.restore();
+  }
+  ctx.textAlign='center';
+  ctx.fillStyle='#f3ece5'; ctx.font='700 92px Inter,sans-serif'; ctx.fillText('11',233,208);
+  ctx.fillStyle='#e07a5f'; ctx.font='700 92px Inter,sans-serif'; ctx.fillText('27',233,294);
+  ctx.fillStyle='#8b8580'; ctx.font='600 15px Inter,sans-serif'; ctx.fillText('SAT · 27° · AIR 12',233,344);
+}
+
+// F: Mac-Only Control Remote (Distinct from HomeBot Room!)
+function drawMacRemote(ctx, t){
+  cls(ctx);
+  const segs=[
+    ['LOCK','#ef4444',0],['AWAKE','#34d399',72],['DND','#818cf8',144],
+    ['MUTE','#f59e0b',216],['BUILD','#5fd4e6',288],
+  ];
+  segs.forEach(([l,c,d])=>{
+    const a=(d-90)*Math.PI/180, x=233+Math.cos(a)*148, y=233+Math.sin(a)*148;
+    ctx.fillStyle=c+'22'; ctx.fillRect(x-38,y-22,76,44);
+    ctx.strokeStyle=c; ctx.lineWidth=2.5; ctx.strokeRect(x-38,y-22,76,44);
+    ctx.textAlign='center'; ctx.fillStyle='#f3ece5'; ctx.font='700 13px Inter,sans-serif'; ctx.fillText(l,x,y+5);
+  });
+  chonk(ctx, t%2?F.work_0:F.idle_0, 233, 233, 7, '#e07a5f');
+}
+
+const OPTS = [
+  { id:'A', name:'Pixel Pet / Desk Buddy', src:'NEW · FUN & ALIVE', desc:'Interactive cat room with focus-streak XP ring, bouncing pixel ball, PET / PLAY / BREW buttons.', fn:drawPet },
+  { id:'B', name:'Pixel Equalizer / Vibe', src:'SPOTIFY / CINEMA', desc:'28-bar radial LED pixel spectrum orbiting the dancing cat during music or ambient idle wave.', fn:drawEq },
+  { id:'C', name:'Live System Pulse & Apps', src:'ALREADY IN stats.py!', desc:'Scrolling pixel CPU sparkline, live net MB/s, and top 3 hungry Mac apps (Cursor, OrbStack, etc.).', fn:drawPulse },
+  { id:'D', name:'Git & Build Streak Matrix', src:'GIT + hb-notify HOOKS', desc:'Mini GitHub-style pixel contribution grid, streak ring, commits today, and test pass badge.', fn:drawGit },
+  { id:'E', name:'Sculptural Pixel Clock', src:'AMBIENT DESK ART', desc:'60 pixel tick marks around the bezel + bold stacked HH/MM pixel typography for nightstand glance.', fn:drawArtClock },
+  { id:'F', name:'Mac-Only Macro Remote', src:'MAC ACTIONS (NO ROOM DUP)', desc:'5 crisp square pixel keys around the cat: LOCK, AWAKE (caffeinate), DND, MUTE, BUILD.', fn:drawMacRemote },
+];
+
+let picked = 'C';
+const grid = document.getElementById('grid');
+grid.innerHTML = OPTS.map(o => `
+  <div class="card" id="cd-${o.id}" onclick="select('${o.id}')">
+    <div class="dial"><canvas id="cv-${o.id}" width="466" height="466"></canvas></div>
+    <div class="title">${o.id} · ${o.name}</div>
+    <div class="src">${o.src}</div>
+    <div class="desc">${o.desc}</div>
+    <div class="pill" id="pl-${o.id}">SELECT</div>
+  </div>
+`).join('');
+
+function select(id){
+  picked = id;
+  OPTS.forEach(o=>{
+    document.getElementById('cd-'+o.id).classList.toggle('picked', o.id===id);
+    document.getElementById('pl-'+o.id).textContent = o.id===id ? 'SELECTED' : 'SELECT';
+  });
+  const cur = OPTS.find(o=>o.id===id);
+  document.getElementById('picked-info').innerHTML = `Selected: <strong>${cur.id} · ${cur.name}</strong>`;
+}
+function copyPick(){
+  const cur = OPTS.find(o=>o.id===picked);
+  navigator.clipboard?.writeText(`Slot 4 (SWIPE ↓): ${cur.id} (${cur.name})`);
+  alert(`Copied: Slot 4 (SWIPE ↓): ${cur.id} (${cur.name})`);
+}
+select('C');
+
+const ctxs = Object.fromEntries(OPTS.map(o=>[o.id, document.getElementById('cv-'+o.id).getContext('2d')]));
+let tick=0; setInterval(()=>tick++, 420);
+function loop(ms){ OPTS.forEach(o=>o.fn(ctxs[o.id], tick, ms)); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

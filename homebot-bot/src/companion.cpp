@@ -6,6 +6,7 @@
 #include "config.h"
 #include "board/lcd_bsp.h"
 #include "movie.h"
+#include "tile_types.h"
 #include "ui.h"
 
 #ifndef COMPANION_TOKEN
@@ -17,9 +18,9 @@
 #ifndef COMPANION_PORT
 #define COMPANION_PORT 8345
 #endif
-#define HB_FW "homebot-bot ui-v2-chonk 1"
+#define HB_FW "homebot-bot watch-os 2.1"
 
-#define LINE_MAX 1024
+#define LINE_MAX 1536
 #define DEAD_MS 45000  // the hub pings every 15 s
 
 struct OutMsg {
@@ -41,6 +42,12 @@ static bool s_mdns_started;
 static void copy(char *dst, size_t n, JsonVariantConst v) {
   const char *s = v | "";
   strlcpy(dst, s, n);
+}
+
+static uint32_t parse_hex(JsonVariantConst v, uint32_t fallback) {
+  const char *s = v | "";
+  if (!s || !s[0]) return fallback;
+  return (uint32_t)strtoul(s[0] == '#' ? s + 1 : s, nullptr, 16);
 }
 
 static void handle(const char *line) {
@@ -108,6 +115,58 @@ static void handle(const char *line) {
     copy(ev.target, sizeof ev.target, doc["target"]);
     copy(ev.id, sizeof ev.id, doc["id"]);
     UI_CALL(ui_on_event(ev));
+  } else if (!strcmp(t, "tiles_meta")) {
+    int count = doc["count"] | 0;
+    UI_CALL(ui_on_tiles_meta(count));
+  } else if (!strcmp(t, "tile")) {
+    TileData td{};
+    copy(td.id, sizeof td.id, doc["id"]);
+    td.idx = (uint8_t)(doc["idx"] | 0);
+    td.total = (uint8_t)(doc["of"] | 1);
+    const char *tpl = doc["tpl"] | "metric_ring";
+    td.tpl = !strcmp(tpl, "quad_arcs")    ? TPL_QUAD_ARCS
+           : !strcmp(tpl, "sparkline_kv") ? TPL_SPARKLINE_KV
+           : !strcmp(tpl, "matrix_grid")  ? TPL_MATRIX_GRID
+           : !strcmp(tpl, "button_ring")  ? TPL_BUTTON_RING
+                                          : TPL_METRIC_RING;
+    td.accent = parse_hex(doc["accent"], 0xe07a5f);
+    td.pct = (int16_t)(doc["pct"] | 0);
+    copy(td.title, sizeof td.title, doc["title"]);
+    copy(td.metric, sizeof td.metric, doc["metric"]);
+    copy(td.sub, sizeof td.sub, doc["sub"]);
+    copy(td.spark, sizeof td.spark, doc["spark"]);
+    copy(td.grid, sizeof td.grid, doc["grid"]);
+    td.active_quad = (uint8_t)(doc["active"] | 1);
+
+    JsonArrayConst rows = doc["rows"].as<JsonArrayConst>();
+    int rn = 0;
+    for (JsonArrayConst r : rows) {
+      if (rn >= 3) break;
+      copy(td.rows[rn].key, sizeof td.rows[rn].key, r[0]);
+      copy(td.rows[rn].val, sizeof td.rows[rn].val, r[1]);
+      td.rows[rn].col = parse_hex(r[2], 0x34d399);
+      rn++;
+    }
+    td.row_count = (uint8_t)rn;
+
+    JsonArrayConst btns = doc["buttons"].as<JsonArrayConst>();
+    int bn = 0;
+    for (JsonArrayConst b : btns) {
+      if (bn >= 5) break;
+      copy(td.buttons[bn].label, sizeof td.buttons[bn].label, b[0]);
+      copy(td.buttons[bn].action, sizeof td.buttons[bn].action, b[1]);
+      td.buttons[bn].col = parse_hex(b[2], 0x5fd4e6);
+      bn++;
+    }
+    td.btn_count = (uint8_t)bn;
+
+    JsonArrayConst lbls = doc["labels"].as<JsonArrayConst>();
+    JsonArrayConst cols = doc["colors"].as<JsonArrayConst>();
+    for (int i = 0; i < 4; i++) {
+      copy(td.labels[i], sizeof td.labels[i], lbls[i]);
+      td.colors[i] = parse_hex(cols[i], 0xf2994a);
+    }
+    UI_CALL(ui_on_tile(td));
   } else if (!strcmp(t, "mood")) {
     // reserved: superseded by v2 event
   }
@@ -237,6 +296,13 @@ void companion_focus_session(const char *session_id) {
   if (!session_id || !session_id[0]) return;
   char b[96];
   snprintf(b, sizeof b, "{\"t\":\"focus_session\",\"id\":\"%s\"}", session_id);
+  post(b);
+}
+
+void companion_tile_action(const char *tile_id, const char *action_id) {
+  if (!tile_id || !tile_id[0] || !action_id || !action_id[0]) return;
+  char b[96];
+  snprintf(b, sizeof b, "{\"t\":\"tile_action\",\"tile\":\"%s\",\"a\":\"%s\"}", tile_id, action_id);
   post(b);
 }
 

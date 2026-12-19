@@ -12,6 +12,7 @@ __pycache__/
 .env
 *.env.local
 homebot-bot/secrets.h
+homebot-companion/plugins.json
 
 # Build artifacts & vendored Arduino libs
 homebot-bot/build/

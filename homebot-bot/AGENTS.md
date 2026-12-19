@@ -113,8 +113,8 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
 - **Partial-refresh correctness.** Anything that moves must invalidate its old and new area.
   The simulator compares partial redraws against a full redraw; keep that check at 0 mismatches.
 - **Commits.** Small commits with a clear message. Generated files (`src/cat_pack.h`), `secrets.h`,
-  `libraries/`, `build/` are never committed. This repo is Kanak's local HomeServer git: **no remote,
-  never push**. Run `gitleaks git --pre-commit --staged --redact` before every commit.
+  `libraries/`, `build/` are never committed. Public GitHub repo: `Kanakjr/homebot-desk-companion`.
+  Run `gitleaks git --pre-commit --staged --redact` before every commit.
 
 ## Safety rules
 
@@ -131,13 +131,16 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
 
 ## Where things stand (2026-12-19)
 
-- **UI v2 Pixel-Block LED theme** is live on the board (`homebot-bot ui-v2-chonk 1`):
-  - **Home (`UI_MAC`)**: Avatar-First **Stepped Chonk Cat** (`src/chonk_cat_stencils.h`, 2 px true-black block gaps, 640 B flash) + dim Pixel-Block segmented rim + dynamic smart ASCII-safe caption (`src/avatar_profiles.{h,cpp}` plugin registry with 11 profiles: `orbit`, `coding`, `waiting`, `build_run`, `build_ok`, `build_fail`, `music`, `cinema`, `hot`, `homebot`, `3d_print`).
-  - **Tap Center/Edge → Stats-Up**: Open-Air Crosshair (`TEMP`, `CPU`, `DISK`, `RAM`) with dashed pixel hairlines (`src/pixel_ui.h`) and bright Pixel-Block rim.
-  - **SWIPE → Room (`UI_LIGHTS`)**: Pixel Radial Quadrant Arcs (`WORK`, `MOVIE`, `SLEEP`, `AIR`).
-  - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + playback controls.
-  - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + repo rows with dashed pixel dividers and read-only `focus_session`.
-  - **SWIPE ↓ Desk Action Hub (`UI_CLOCK`)**: Pixel Rotary Action Wheel (`MOVIE`, `WORK`, `SLEEP`, `AIR`).
+- **Watch OS 2.1 (`homebot-bot watch-os 2.1`)**:
+  - **Fixed Cross**:
+    - **Home (`UI_MAC`)**: Avatar-First **Stepped Chonk Cat** (`src/chonk_cat_stencils.h`, 2 px true-black block gaps, 640 B flash) + dim Pixel-Block segmented rim + dynamic ASCII-safe caption (`src/avatar_profiles.{h,cpp}`, 11 profiles). Tap center/edge → **Stats-Up Open-Air Crosshair** (`TEMP`, `CPU`, `DISK`, `RAM`).
+    - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + live repo rows (read-only `focus_session`).
+    - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + **28-bar radial Pixel Equalizer** (`watch_eq_*` with bottom cutout for `MUSIC` label).
+    - **SWIPE ↓ Pixel Pet (`UI_PET`)**: Interactive Desk Buddy (`watch_pet_*`: focus XP pixel ring, bouncing ball, hopping cat, `PET`/`PLAY`/`BREW` buttons).
+  - **SWIPE → Dynamic Tile Carousel (`UI_TILES`, `src/watch_screens.{h,cpp}`, `src/tile_types.h`)**:
+    - Zero-reflash declarative JSON tiles (`quad_arcs`, `sparkline_kv`, `matrix_grid`, `button_ring`, `metric_ring`) pushed by `homebot-companion/plugin_manager.py`, ending in the **`+ ADD TILE` Store card** (`http://127.0.0.1:8346`).
+    - Default enabled: `room`, `pulse`, `git`, `macros` (optional store tiles: `printer`, `calendar`, `ops`).
+  - **Pop-ins (`src/chonk_popin.cpp`)**: Opaque dark card (`0x101118`, `LV_OPA_COVER`) nudged cleanly so Home caption never bleeds through.
 - **Brightness sync**: Companion (`stats.py`) reads MonitorControl (`value16 * SwBrightness`) for the main display (fallback: `DisplayServices`) and sends `"bright"` (0..100) inside `sys`; firmware maps it to AMOLED `20..185` (boot `0x5A`, night cap `36`).
-- **Scratchpad-first workflow**: Preview & validate scale, layout, and glyphs in `docs/ui-v2/{orbit-scratchpad,deck-scratchpad,variations}.html` before implementing. `hb_inter_*` fonts only contain ASCII `0x20–0x7E` plus `°`, `·`, `…` — never emit `µ`, `³`, or `—` in UI labels.
-- **Claude Code hooks**: Preview safely with `python3 ../homebot-companion/scripts/install_claude_hooks.py` (defaults to `--dry-run`; only pass `--apply` after Kanak reviews the diff).
+- **Design Studios**: `docs/ui-v2/{watch-os-blueprint,slot4-studio,orbit-scratchpad,deck-scratchpad,variations}.html`. `hb_inter_*` fonts only contain ASCII `0x20–0x7E` plus `°`, `·`, `…` — never emit `µ`, `³`, or `—` in UI labels.
+- **Claude Code hooks**: Installed live via `python3 ../homebot-companion/scripts/install_claude_hooks.py --apply` (timestamped backup in `~/.claude/`).

@@ -127,41 +127,86 @@ class AgentRegistry:
         )
 
     def estimate_usage(self, now=None):
-        """Lightweight 5h token block estimate from ~/.claude/projects/**/*.jsonl (cached 60s)."""
+        """Lightweight Claude token estimate from ~/.claude/projects/**/*.jsonl (5h block, 24h fallback, cached 60s)."""
         now = time.time() if now is None else now
         if self._usage_cache is not None and (now - self._usage_at) < 60:
             return self._usage_cache
         self._usage_at = now
-        cutoff = now - 5 * 3600
         pattern = os.path.join(self.claude_dir, "projects", "**", "*.jsonl")
-        total_tokens = 0
-        earliest = None
-        for path in glob.glob(pattern, recursive=True):
-            try:
-                if os.path.getmtime(path) < cutoff:
+        paths = glob.glob(pattern, recursive=True)
+
+        def scan_window(hours):
+            cutoff = now - hours * 3600
+            tokens = 0
+            earliest = None
+            for path in paths:
+                try:
+                    mt = os.path.getmtime(path)
+                    if mt < cutoff:
+                        continue
+                    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                        for line in f:
+                            if '"usage"' not in line:
+                                continue
+                            obj = json.loads(line)
+                            u = (obj.get("message") or {}).get("usage")
+                            if not isinstance(u, dict):
+                                continue
+                            tokens += (
+                                int(u.get("input_tokens") or 0)
+                                + int(u.get("output_tokens") or 0)
+                                + int(u.get("cache_creation_input_tokens") or 0)
+                            )
+                            if earliest is None or mt < earliest:
+                                earliest = mt
+                except (OSError, ValueError):
                     continue
-                with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        if '"usage"' not in line:
-                            continue
-                        obj = json.loads(line)
-                        u = (obj.get("message") or {}).get("usage")
-                        if not isinstance(u, dict):
-                            continue
-                        ts = obj.get("timestamp")
-                        total_tokens += int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0)
-                        if ts and earliest is None:
-                            earliest = os.path.getmtime(path)
-            except (OSError, ValueError):
-                continue
+            return tokens, earliest, cutoff
+
+        total_tokens, earliest, cutoff = scan_window(5)
+        window_lbl = "5h"
+        block_cap = 10_000_000
+        if total_tokens <= 0:
+            total_tokens, earliest, cutoff = scan_window(24)
+            window_lbl = "24h"
+            block_cap = 10_000_000
         if total_tokens <= 0:
             self._usage_cache = None
             return None
-        # Conservative heuristic reference block (500k tokens = 100%)
-        pct = int(min(100, round(total_tokens * 100 / 500_000)))
-        resets_in = int(max(1, round(((earliest or cutoff) + 5 * 3600 - now) / 60)))
-        self._usage_cache = {"pct": pct, "resets_in_min": resets_in}
+        pct = int(min(100, max(1, round(total_tokens * 100 / block_cap))))
+        hrs = 5 if window_lbl == "5h" else 24
+        resets_in = int(max(1, round(((earliest or cutoff) + hrs * 3600 - now) / 60)))
+        self._usage_cache = {"pct": pct, "resets_in_min": resets_in, "window": window_lbl, "tokens": total_tokens}
         return self._usage_cache
+
+    def discover_gemini_sessions(self, now=None):
+        """Read-only discovery of active Antigravity/Gemini sessions updated within 15 min."""
+        now = time.time() if now is None else now
+        cutoff = now - 900
+        pattern = os.path.join(self.gemini_dir, "antigravity", "brain", "*", ".system_generated", "logs", "transcript.jsonl")
+        found = []
+        for path in glob.glob(pattern):
+            try:
+                mt = os.path.getmtime(path)
+                if mt < cutoff or mt > now + 60:
+                    continue
+                conv_dir = os.path.dirname(os.path.dirname(os.path.dirname(path)))
+                cid = os.path.basename(conv_dir)
+                age_s = max(0, int(now - mt))
+                step = "Active now" if age_s < 120 else f"Active {age_s // 60}m ago"
+                found.append({
+                    "id": f"gem-{cid[:12]}",
+                    "repo": "antigravity",
+                    "provider": "gemini",
+                    "task": "Gemini session",
+                    "step": step,
+                    "state": "working",
+                    "since": int(mt),
+                    "updated": mt,
+                })
+            except OSError:
+                continue
+        return found
 
     def estimate_gemini_usage(self, now=None):
         """Lightweight 5h Gemini/Antigravity activity estimate from local transcripts (cached 60s)."""
@@ -183,15 +228,16 @@ class AgentRegistry:
         if total_lines <= 0:
             self._gem_cache = None
             return None
-        # Conservative heuristic: 400 transcript steps / 5h window = 100%
-        pct = int(min(100, round(total_lines * 100 / 400)))
+        # Conservative heuristic: 1000 transcript steps / 5h window = 100%
+        pct = int(min(100, max(1, round(total_lines * 100 / 1000))))
         self._gem_cache = {"pct": pct}
         return self._gem_cache
 
     def to_message(self, now=None):
         now = time.time() if now is None else now
         self.prune(now)
-        ordered = sorted(self.sessions.values(), key=lambda s: s["updated"], reverse=True)[:MAX_SESSIONS]
+        merged = list(self.sessions.values()) + self.discover_gemini_sessions(now)
+        ordered = sorted(merged, key=lambda s: s["updated"], reverse=True)[:MAX_SESSIONS]
         msg = {
             "t": "agents",
             "sessions": [

@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HomeBot Watch OS — Spatial Map &amp; Tile Store Blueprint</title>
+<style>
+  :root {
+    --bg: #08080b;
+    --panel: #121218;
+    --panel2: #181821;
+    --border: #242430;
+    --text: #f3ece5;
+    --muted: #8b8580;
+    --accent: #e07a5f;
+    --ok: #34d399;
+    --blue: #60a5fa;
+    --amber: #f59e0b;
+    --purple: #a78bfa;
+    --cyan: #5fd4e6;
+    --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 20px 72px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1420px; margin: 0 auto; }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 22px;
+    padding: 16px 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
+  header h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button {
+    background: #1f1f29;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  button:hover { border-color: #46465a; }
+  button.primary, button.active { background: var(--accent); color: #141012; border-color: var(--accent); }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 99px;
+    background: rgba(52,211,153,0.14); color: var(--ok); border: 1px solid rgba(52,211,153,0.35);
+  }
+  .badge.warn { background: rgba(239,68,68,0.16); color: var(--bad); border-color: rgba(239,68,68,0.45); }
+
+  /* Full Spatial Flow: Fixed Cross (Left) + Scrollable Tile Rail (Right) */
+  .section-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 20px 22px;
+    margin-bottom: 20px;
+  }
+  .sec-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: 10px; margin-bottom: 16px;
+  }
+  .sec-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .sec-head span { font-size: 12.5px; color: var(--muted); }
+
+  .spatial-scroll {
+    overflow-x: auto;
+    padding: 12px 4px 16px;
+  }
+  .spatial-grid {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-width: max-content;
+  }
+
+  .fixed-cross {
+    display: grid;
+    grid-template-columns: repeat(3, 184px);
+    grid-template-rows: repeat(3, auto);
+    gap: 14px;
+    align-items: center;
+    justify-items: center;
+    padding: 14px;
+    border-radius: 20px;
+    background: #0d0d12;
+    border: 1px dashed #2a2a38;
+  }
+  .pos-up     { grid-column: 2; grid-row: 1; }
+  .pos-left   { grid-column: 1; grid-row: 2; }
+  .pos-center { grid-column: 2; grid-row: 2; }
+  .pos-down   { grid-column: 2; grid-row: 3; }
+
+  .rail-arrow {
+    font-size: 18px; font-weight: 700; color: var(--accent);
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 0 4px;
+  }
+  .rail-arrow small { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; white-space: nowrap; }
+
+  .tile-rail {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 18px;
+    border-radius: 20px;
+    background: #0d0d12;
+    border: 1px solid #262636;
+  }
+  .mini-arrow { color: #525264; font-size: 18px; font-weight: 700; user-select: none; }
+
+  .node {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    cursor: pointer;
+  }
+  .bezel {
+    width: 170px; height: 170px; border-radius: 50%; background: #000;
+    box-shadow: 0 0 0 4px #1f1f2a, 0 12px 26px rgba(0,0,0,0.72);
+    overflow: hidden;
+    transition: box-shadow 0.14s ease, transform 0.14s ease;
+  }
+  .bezel:hover { transform: translateY(-2px); box-shadow: 0 0 0 2px #52526a, 0 0 0 6px #1f1f2a, 0 14px 30px rgba(0,0,0,0.8); }
+  .bezel.active { box-shadow: 0 0 0 3px var(--accent), 0 0 0 7px #1f1f2a, 0 14px 34px rgba(224,122,95,0.22); }
+  .bezel.hero { width: 320px; height: 320px; box-shadow: 0 0 0 8px #1f1f2a, 0 22px 50px rgba(0,0,0,0.82); }
+  .bezel canvas { width: 100%; height: 100%; display: block; }
+
+  .lbl { font-size: 11.5px; font-weight: 600; color: var(--muted); text-align: center; }
+  .lbl strong { color: var(--text); }
+  .tag {
+    display: inline-block; font-size: 9.5px; font-weight: 700; padding: 2px 6px;
+    border-radius: 99px; background: #1c1c26; color: #b4afa9; margin-right: 4px;
+    letter-spacing: 0.04em;
+  }
+  .tag.fixed { background: rgba(224,122,95,0.16); color: var(--accent); }
+  .tag.tile  { background: rgba(96,165,250,0.16); color: var(--blue); }
+  .tag.store { background: rgba(52,211,153,0.16); color: var(--ok); }
+
+  /* Interactive Split Stage: Live Watch + Tile Store Manager */
+  .split {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 980px) { .split { grid-template-columns: 1fr; } }
+
+  .sim-panel {
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding: 22px; background: #0d0d12; border: 1px solid var(--border); border-radius: 18px;
+  }
+  .sim-hint { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.4; min-height: 34px; }
+  .dpad {
+    display: grid; grid-template-columns: repeat(3, 96px); gap: 6px;
+  }
+  .dpad .empty { visibility: hidden; }
+  .dpad button { padding: 8px 6px; font-size: 12px; }
+
+  /* App Store / Tile Manager */
+  .store-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+  }
+  .store-card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .store-card.on { border-color: rgba(52,211,153,0.45); }
+  .store-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .store-name { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+  .store-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; min-height: 32px; }
+  .store-meta { font-size: 10.5px; color: #9c9690; font-family: ui-monospace, SFMono-Regular, monospace; }
+  .store-actions { display: flex; gap: 6px; margin-top: 2px; }
+  .store-actions button { flex: 1; padding: 5px 6px; font-size: 11px; border-radius: 7px; }
+  .store-actions button.installed { background: rgba(52,211,153,0.16); color: var(--ok); border-color: rgba(52,211,153,0.4); }
+
+  /* Spec & Architecture notes */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .arch-card {
+    background: #0d0d12;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-size: 12.5px;
+    color: #c2bcb6;
+    line-height: 1.55;
+  }
+  .arch-card h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--text); }
+  pre {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: #14141c;
+    border: 1px solid #252533;
+    border-radius: 10px;
+    font-size: 11px;
+    color: #ffd166;
+    overflow-x: auto;
+    line-height: 1.45;
+  }
+  code {
+    background: #1c1c26; padding: 1px 5px; border-radius: 5px; font-size: 11.5px; color: #ffd166;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>HomeBot Watch OS — Spatial Flow &amp; Tile Store Blueprint</h1>
+      <p>Fixed cross (<strong>↑ Crew</strong>, <strong>← Media + Pixel EQ</strong>, <strong>● Home</strong>, <strong>↓ Pixel Pet</strong>) + Samsung Watch-style <strong>→ Tile Carousel</strong> ending in a <strong>+ Tile Store</strong>.</p>
+    </div>
+    <div class="toolbar">
+      <button id="btn-stats" onclick="toggleStats()">Toggle Stats-Up</button>
+      <button onclick="resetStore()">Reset Default Tiles</button>
+      <span id="glyph-badge" class="badge">Glyphs OK</span>
+    </div>
+  </header>
+
+  <!-- 1. FULL SPATIAL FLOW (Scrollable) -->
+  <section class="section-box">
+    <div class="sec-head">
+      <h2>1 · Complete Spatial Map (Fixed Cross + Infinite → Tile Rail)</h2>
+      <span>Fixed directions are always 1 swipe away. Right carousel holds glance + tap-only tiles synced from your Mac mini. Click any dial to drive it below.</span>
+    </div>
+    <div class="spatial-scroll">
+      <div class="spatial-grid">
+        <!-- Fixed Cross -->
+        <div class="fixed-cross">
+          <div class="node pos-up" onclick="go('crew')">
+            <div class="bezel" id="bz-crew"><canvas id="cv-crew" width="466" height="466"></canvas></div>
+            <div class="lbl"><span class="tag fixed">↑ FIXED</span><strong>Crew</strong></div>
+          </div>
+
+          <div class="node pos-left" onclick="go('media')">
+            <div class="bezel" id="bz-media"><canvas id="cv-media" width="466" height="466"></canvas></div>
+            <div class="lbl"><span class="tag fixed">← FIXED</span><strong>Media + EQ</strong></div>
+          </div>
+
+          <div class="node pos-center" onclick="go('home')">
+            <div class="bezel active" id="bz-home"><canvas id="cv-home" width="466" height="466"></canvas></div>
+            <div class="lbl"><span class="tag fixed">● HOME</span><strong>Avatar / Stats</strong></div>
+          </div>
+
+          <div class="node pos-down" onclick="go('pet')">
+            <div class="bezel" id="bz-pet"><canvas id="cv-pet" width="466" height="466"></canvas></div>
+            <div class="lbl"><span class="tag fixed">↓ FIXED</span><strong>Pixel Pet</strong></div>
+          </div>
+        </div>
+
+        <div class="rail-arrow">
+          <span>→</span>
+          <small>SWIPE RAIL</small>
+        </div>
+
+        <!-- Dynamic Galaxy Watch-style Right Tile Rail -->
+        <div class="tile-rail" id="tile-rail"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. INTERACTIVE SIMULATOR + TILE STORE -->
+  <section class="section-box">
+    <div class="sec-head">
+      <h2>2 · Interactive Watch Simulator &amp; Tile Store (App Store Concept)</h2>
+      <span>Use the D-pad or keyboard arrows (<code>↑ ↓ ← →</code>, <code>Enter</code> to tap). Toggle or reorder tiles to rebuild the right rail live.</span>
+    </div>
+    <div class="split">
+      <!-- Live 1:1 Interactive Dial -->
+      <div class="sim-panel">
+        <div class="lbl"><strong id="sim-title">HOME · Avatar-First</strong></div>
+        <div class="bezel hero active" onclick="onHeroTap()"><canvas id="cv-sim" width="466" height="466"></canvas></div>
+        <div class="sim-hint" id="sim-hint">Tap dial to toggle Avatar-First ↔ Stats-Up Crosshair. Press → to browse the Tile Carousel.</div>
+        <div class="dpad">
+          <div class="empty"></div>
+          <button onclick="nav('up')">↑ Crew</button>
+          <div class="empty"></div>
+          <button onclick="nav('left')" id="btn-left">← Media</button>
+          <button onclick="nav('home')" class="active">● Home</button>
+          <button onclick="nav('right')" id="btn-right">Tiles →</button>
+          <div class="empty"></div>
+          <button onclick="nav('down')">↓ Pet</button>
+          <div class="empty"></div>
+        </div>
+      </div>
+
+      <!-- Companion Tile Store -->
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <strong style="font-size:14.5px;">Tile Store Catalog (No Reflash Required)</strong>
+          <span id="store-count" style="font-size:12px;color:var(--muted);"></span>
+        </div>
+        <div class="store-grid" id="store-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. HOW ZERO-REFLASH TILE STORE WORKS -->
+  <section class="section-box">
+    <div class="sec-head">
+      <h2>3 · Architecture: Why Swiping Never Conflicts &amp; How the App Store Works</h2>
+      <span>Inspired by Samsung Galaxy Watch Tiles &amp; Wear OS Complications — built cleanly on ESP32-S3 + Python stdlib.</span>
+    </div>
+    <div class="arch-grid">
+      <div class="arch-card">
+        <h3>Gesture Guarantee (Zero Conflicts)</h3>
+        • <strong>Fixed Left / Top / Bottom</strong> keep full custom interactions (drag Pixel Volume on Media, tap rows on Crew, tap <code>PET/PLAY/BREW</code> on Pixel Pet).<br />
+        • <strong>Every Right Tile is Tap-Only</strong> (no internal horizontal sliders/drags). So <code>swipe →</code> always advances cleanly to the next tile, and <code>swipe ←</code> walks right back to Home — smooth every single time!
+      </div>
+      <div class="arch-card">
+        <h3>Zero-Reflash "Tile Store" Protocol</h3>
+        Instead of compiling a new C++ screen for every widget, firmware ships <strong>5 generic Pixel-Block renderers</strong>:
+        <code>quad_arcs</code>, <code>sparkline_kv</code>, <code>matrix_grid</code>, <code>button_ring</code>, and <code>metric_ring</code>.<br />
+        Your Mac companion serves any installed tile as tiny JSON over TCP <code>:8345</code> — install/reorder/toggle right from the Mac dashboard or <code>+</code> tile!
+      </div>
+      <div class="arch-card">
+        <h3>Sample Tile Manifest JSON (over TCP :8345)</h3>
+        <pre>{
+  "t": "tile", "id": "git_streak", "idx": 2, "of": 4,
+  "tpl": "matrix_grid", "accent": "#34d399",
+  "title": "12-DAY STREAK",
+  "metric": "14 COMMITS",
+  "sub": "main · 16/16 tests",
+  "grid": "0123421034..."
+}</pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// Exact font glyph audit matching homebot-bot/tools/fonts/make_fonts.py
+const safeChar = (ch) => { const cp = ch.codePointAt(0); return (cp >= 0x20 && cp <= 0x7E) || ch === '°' || ch === '·' || ch === '…'; };
+const seenText = [];
+function txt(ctx, s, x, y) { seenText.push(String(s)); ctx.fillText(s, x, y); }
+
+// 12x10 Stepped Chonk Cat bitmasks (from chonk_cat_stencils.h)
+const F = {
+  idle_0:  { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  idle_1:  { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x002,0,0,0,0,0,0,0,0,0] },
+  work_0:  { b:[0x000,0x220,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  wait_0:  { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x040,0x040,0,0,0,0,0,0,0,0] },
+  wait_1:  { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000], s:[0x040,0,0,0,0,0,0,0,0,0] },
+  done:    { b:[0x000,0x000,0x220,0x7f0,0xffc,0xffd,0x7fc,0x318,0x000,0x000], s:[0x002,0x004,0x008,0,0,0,0,0,0,0] },
+  happy_0: { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x60c,0x000,0x000], s:[0x404,0,0,0,0,0,0,0,0,0] },
+  happy_1: { b:[0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000,0x000], s:[0x004,0,0,0,0,0,0x800,0,0,0] },
+};
+
+function cls(ctx){ ctx.fillStyle='#000'; ctx.fillRect(0,0,466,466); }
+function pixelArc(ctx, r, sz, d0, d1, col, a=1){
+  const span = Math.max(0, d1-d0); if(span<=0) return;
+  const circ = 2*Math.PI*r*(span/360), step = Math.max(sz+4, sz*1.45), n = Math.max(1, Math.floor(circ/step));
+  ctx.save(); ctx.globalAlpha=a; ctx.fillStyle=col;
+  for(let i=0;i<n;i++){
+    const deg=d0+((i+0.5)/n)*span, rad=(deg-90)*Math.PI/180;
+    const x=233+Math.cos(rad)*r, y=233+Math.sin(rad)*r;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(rad+Math.PI/2);
+    ctx.fillRect(-sz/2,-sz/2,sz,sz); ctx.restore();
+  }
+  ctx.restore();
+}
+function chonk(ctx, f, cx, cy, px, col, sp='#ffd166'){
+  const g = px>=18?2:px>=5?1:0;
+  const x0=cx-6*px+Math.floor(g/2), y0=cy-5*px+Math.floor(g/2);
+  for(let r=0;r<10;r++) for(let c=0;c<12;c++){
+    const bit=1<<(11-c);
+    if(f.b[r]&bit){ ctx.fillStyle=col; ctx.fillRect(x0+c*px,y0+r*px,px-g,px-g); }
+    else if(f.s[r]&bit){ ctx.fillStyle=sp; ctx.fillRect(x0+c*px,y0+r*px,px-g,px-g); }
+  }
+}
+function dotsTop(ctx, activeIdx, total){
+  // Samsung Galaxy Watch-style top pagination pixel dots for right tile carousel
+  const sp = 14, w = (total - 1) * sp;
+  for(let i=0;i<total;i++){
+    const x = 233 - w/2 + i*sp;
+    ctx.fillStyle = i === activeIdx ? '#f3ece5' : '#323442';
+    const s = i === activeIdx ? 8 : 5;
+    ctx.fillRect(x - s/2, 26 - s/2, s, s);
+  }
+}
+
+// ---------- FIXED SCREENS ----------
+function drawHome(ctx, t, ms, withDots){
+  cls(ctx);
+  const w = statsOpen ? 11 : 7, trk = statsOpen ? 0.8 : 0.3, val = statsOpen ? 1 : 0.42;
+  [[0.28,'#34d399',7],[0.62,'#60a5fa',97],[0.49,'#a78bfa',187],[0.25,'#f59e0b',277]].forEach(([v,c,d])=>{
+    pixelArc(ctx,214,w,d,d+76,'#22242c',trk);
+    pixelArc(ctx,214,w,d,d+76*v,c,val);
+  });
+  if(!statsOpen){
+    chonk(ctx, t%2?F.idle_0:F.idle_1, 233, 212 + ((t&1)?-2:2), 20, '#e07a5f');
+    ctx.textAlign='center'; ctx.fillStyle='#dcd6d0'; ctx.font='500 18px Inter,sans-serif';
+    txt(ctx, 'All good · CPU 28%', 233, 352);
+  } else {
+    ctx.fillStyle='rgba(255,255,255,0.16)';
+    for(let y=102;y<=326;y+=14) ctx.fillRect(231,y,4,6);
+    for(let x=90;x<=374;x+=14) ctx.fillRect(x,212,6,4);
+    ctx.textAlign='center';
+    [[162,168,'Cool','TEMP','#f59e0b'],[304,168,'28%','CPU','#34d399'],[162,276,'49%','DISK','#a78bfa'],[304,276,'62%','RAM','#60a5fa']].forEach(([x,y,v,l,c])=>{
+      ctx.fillStyle=c; ctx.font='700 44px Inter,sans-serif'; txt(ctx,v,x,y+4);
+      ctx.fillStyle='#7e7974'; ctx.font='600 13px Inter,sans-serif'; txt(ctx,l,x,y+28);
+    });
+    chonk(ctx, t%2?F.idle_0:F.idle_1, 233, 382, 5, '#e07a5f');
+  }
+}
+
+function drawCrew(ctx, t){
+  cls(ctx);
+  pixelArc(ctx,212,10,190,350,'#22242c',0.7); pixelArc(ctx,212,10,190,190+160*0.42,'#f59e0b',1);
+  pixelArc(ctx,212,10,10,170,'#22242c',0.7); pixelArc(ctx,212,10,10,10+160*0.64,'#60a5fa',1);
+  ctx.textAlign='center'; ctx.font='700 13px Inter,sans-serif';
+  ctx.fillStyle='#f59e0b'; txt(ctx,'CLD 42%',162,84);
+  ctx.fillStyle='#60a5fa'; txt(ctx,'GEM 64%',304,84);
+  [[158,'homebot-bot','Needs input','CLD','#f59e0b',t%2?F.wait_0:F.wait_1],
+   [242,'watch-os-ui','Blueprinting','GEM','#60a5fa',F.work_0],
+   [326,'homeserver','Tests OK','CLD','#34d399',F.done]].forEach(([y,r,s,tag,c,fr])=>{
+    ctx.fillStyle='rgba(255,255,255,0.12)';
+    for(let x=86;x<=376;x+=14) ctx.fillRect(x,y+34,6,3);
+    chonk(ctx,fr,102,y,4,c);
+    ctx.textAlign='left'; ctx.fillStyle='#f3ece5'; ctx.font='600 19px Inter,sans-serif'; txt(ctx,r,136,y-3);
+    ctx.fillStyle='#9b9590'; ctx.font='500 14px Inter,sans-serif'; txt(ctx,s,136,y+19);
+    ctx.textAlign='right'; ctx.fillStyle=tag==='CLD'?'#f59e0b':'#60a5fa'; ctx.font='700 13px Inter,sans-serif'; txt(ctx,tag,378,y+4);
+  });
+}
+
+// Upgraded LEFT: Media + Pixel Equalizer Spectrum!
+function drawMediaEq(ctx, t, ms){
+  cls(ctx);
+  // Radial 28-bar Pixel-Block LED Equalizer hugging the outer rim!
+  const bars = 28;
+  for(let i=0;i<bars;i++){
+    const deg = (i/bars)*360, rad=(deg-90)*Math.PI/180;
+    const h = 1 + Math.floor((Math.sin(ms/230 + i*0.6)*0.5+0.5)*3.4);
+    const col = i < 16 ? '#5fd4e6' : (i%2 ? '#a78bfa' : '#34d399');
+    for(let k=0;k<h;k++){
+      const r = 168 + k*14;
+      const x = 233+Math.cos(rad)*r, y=233+Math.sin(rad)*r;
+      ctx.save(); ctx.translate(x,y); ctx.rotate(rad+Math.PI/2);
+      ctx.fillStyle = col; ctx.globalAlpha = 0.35 + k*0.2;
+      ctx.fillRect(-5,-4,10,8); ctx.restore();
+    }
+  }
+  ctx.textAlign='center';
+  ctx.fillStyle='#5fd4e6'; ctx.font='700 13px Inter,sans-serif'; txt(ctx,'SPOTIFY · EQ LIVE',233,128);
+  chonk(ctx, t%2?F.happy_0:F.idle_0, 233, 180, 6, '#5fd4e6', '#a5f3fc');
+  ctx.fillStyle='#f3ece5'; ctx.font='700 26px Inter,sans-serif'; txt(ctx,'Midnight City',233,246);
+  ctx.fillStyle='#9b9590'; ctx.font='500 16px Inter,sans-serif'; txt(ctx,'M83 · Vol 42%',233,272);
+  // Minimal pixel transport buttons
+  ctx.fillStyle='#1d1f29'; ctx.fillRect(142,298,44,44); ctx.fillRect(280,298,44,44);
+  ctx.fillStyle='#5fd4e6'; ctx.fillRect(202,290,62,60);
+  ctx.fillStyle='#141012'; ctx.font='700 20px Inter,sans-serif'; txt(ctx,'||',233,328);
+  ctx.fillStyle='#dcd6d0'; ctx.font='700 15px Inter,sans-serif'; txt(ctx,'<<',164,326); txt(ctx,'>>',302,326);
+}
+
+// Upgraded BOTTOM: Pixel Pet / Desk Buddy Mode (interactive!)
+let petXp = 0.72, petAction = 'READY', petHappyUntil = 0;
+function triggerPetAction(label){
+  petAction = label;
+  petXp = Math.min(1, petXp + 0.06);
+  petHappyUntil = performance.now() + 1800;
+}
+function drawPet(ctx, t, ms){
+  cls(ctx);
+  pixelArc(ctx,212,9,10,350,'#22242c',0.75);
+  pixelArc(ctx,212,9,10,10+340*petXp,'#34d399',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 14px Inter,sans-serif';
+  txt(ctx, 'BUDDY LVL 7 · ' + petAction, 233, 98);
+  // Floor pixel dashes
+  ctx.fillStyle='#2a2c38';
+  for(let x=92;x<374;x+=14) ctx.fillRect(x,278,8,5);
+  // Bouncing pixel toy
+  const bx = 312 + Math.sin(ms/600)*24, by = 258 - Math.abs(Math.sin(ms/300))*30;
+  ctx.fillStyle='#ffd166'; ctx.fillRect(bx-8,by-8,16,16);
+  // Cat jumps higher when petted/played!
+  const excited = ms < petHappyUntil;
+  const hop = excited ? Math.abs(Math.sin(ms/160))*26 : Math.abs(Math.sin(ms/420))*8;
+  chonk(ctx, excited ? (t%2?F.happy_1:F.happy_0) : (t%2?F.happy_0:F.idle_0), 198, 214 - hop, 12, excited ? '#ffd166' : '#e07a5f');
+  [['PET','#f472b6',136],['PLAY','#ffd166',233],['BREW','#60a5fa',330]].forEach(([l,c,x])=>{
+    ctx.fillStyle=c+'1e'; ctx.fillRect(x-38,314,76,38);
+    ctx.strokeStyle=c; ctx.lineWidth=2.5; ctx.strokeRect(x-38,314,76,38);
+    ctx.fillStyle=c; ctx.font='700 13px Inter,sans-serif'; txt(ctx,l,x,338);
+  });
+}
+
+// ---------- RIGHT CAROUSEL TILES (Glance + Tap-Only!) ----------
+function drawRoomTile(ctx){
+  cls(ctx);
+  [[280,'#f59e0b','WORK',false,233,76],[10,'#f2994a','MOVIE',true,378,233],[100,'#818cf8','SLEEP',false,233,402],[190,'#5fd4e6','AIR',true,88,233]].forEach(([d,c,l,on,x,y])=>{
+    pixelArc(ctx,204,on?14:9,d,d+70,c,on?1:0.25);
+    ctx.textAlign='center'; ctx.fillStyle=on?c:'#66635f'; ctx.font='700 12px Inter,sans-serif'; txt(ctx,l,x,y+4);
+  });
+  ctx.textAlign='center';
+  ctx.fillStyle='#f2994a'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'MOVIE',233,174);
+  ctx.fillStyle='#f3ece5'; ctx.font='700 66px Inter,sans-serif'; txt(ctx,'27°',233,246);
+  ctx.fillStyle='#5fd4e6'; ctx.font='600 16px Inter,sans-serif'; txt(ctx,'AIR 12 · HUM 48%',233,286);
+}
+
+const wave = [14,18,15,22,30,26,19,21,28,36,24,18,15,17,25,22];
+function drawPulseTile(ctx, t, ms){
+  cls(ctx);
+  pixelArc(ctx,212,8,210,510,'#22242c',0.8);
+  pixelArc(ctx,212,8,210,210+300*0.28,'#34d399',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'LIVE PULSE · 1.2 MB/s',233,98);
+  wave.forEach((v,i)=>{
+    const val = Math.max(4, Math.min(48, v + Math.round(Math.sin(ms/500+i)*5)));
+    const blocks = Math.max(1, Math.round(val/8)), x = 104 + i*16;
+    for(let b=0;b<blocks;b++){
+      ctx.fillStyle = b>3?'#f59e0b':'#34d399'; ctx.fillRect(x, 200-b*14, 11, 10);
+    }
+  });
+  ctx.fillStyle='#2a2c38'; for(let x=94;x<372;x+=14) ctx.fillRect(x,222,6,3);
+  [['Cursor','4.3%','#34d399',264],['OrbStack','1.5G','#60a5fa',302],['Spotify','0.8G','#a78bfa',340]].forEach(([n,v,c,y])=>{
+    ctx.textAlign='left'; ctx.fillStyle='#dcd6d0'; ctx.font='600 17px Inter,sans-serif'; txt(ctx,n,102,y);
+    ctx.textAlign='right'; ctx.fillStyle=c; ctx.font='700 17px Inter,sans-serif'; txt(ctx,v,364,y);
+  });
+}
+
+function drawGitTile(ctx){
+  cls(ctx);
+  pixelArc(ctx,212,9,190,530,'#22242c',0.7);
+  pixelArc(ctx,212,9,190,190+340*0.82,'#34d399',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'12-DAY BUILD STREAK',233,104);
+  const cols=10, rows=5, sz=18, gap=6;
+  const x0=233-(cols*sz+(cols-1)*gap)/2, y0=138;
+  const pal=['#181a22','#0e4429','#006d32','#26a641','#39d353'];
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    ctx.fillStyle=pal[(r*7+c*13+3)%5]; ctx.fillRect(x0+c*(sz+gap),y0+r*(sz+gap),sz,sz);
+  }
+  ctx.fillStyle='#f3ece5'; ctx.font='700 30px Inter,sans-serif'; txt(ctx,'14 COMMITS',233,314);
+  ctx.fillStyle='#8b8580'; ctx.font='600 14px Inter,sans-serif'; txt(ctx,'main · 16/16 tests · 0 leaks',233,344);
+}
+
+function drawMacrosTile(ctx, t){
+  cls(ctx);
+  [['LOCK','#ef4444',0],['AWAKE','#34d399',72],['DND','#818cf8',144],['MUTE','#f59e0b',216],['BUILD','#5fd4e6',288]].forEach(([l,c,d])=>{
+    const a=(d-90)*Math.PI/180, x=233+Math.cos(a)*148, y=233+Math.sin(a)*148;
+    ctx.fillStyle=c+'22'; ctx.fillRect(x-38,y-22,76,44);
+    ctx.strokeStyle=c; ctx.lineWidth=2.5; ctx.strokeRect(x-38,y-22,76,44);
+    ctx.textAlign='center'; ctx.fillStyle='#f3ece5'; ctx.font='700 13px Inter,sans-serif'; txt(ctx,l,x,y+5);
+  });
+  chonk(ctx, t%2?F.work_0:F.idle_0, 233, 233, 7, '#e07a5f');
+}
+
+function drawPrinterTile(ctx){
+  cls(ctx);
+  pixelArc(ctx,208,14,0,360,'#22242c',0.7);
+  pixelArc(ctx,208,14,0,360*0.78,'#38bdf8',1);
+  ctx.textAlign='center';
+  ctx.fillStyle='#38bdf8'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'3D PRINTER · LIVE',233,128);
+  ctx.fillStyle='#f3ece5'; ctx.font='700 84px Inter,sans-serif'; txt(ctx,'78%',233,242);
+  ctx.fillStyle='#9b9590'; ctx.font='600 17px Inter,sans-serif'; txt(ctx,'24m left · Bed 60°',233,286);
+  ctx.fillStyle='#38bdf8'; ctx.font='600 14px Inter,sans-serif'; txt(ctx,'Nozzle 210°',233,318);
+}
+
+function drawCalendarTile(ctx){
+  cls(ctx);
+  pixelArc(ctx,210,10,0,360*0.35,'#f59e0b',0.95);
+  pixelArc(ctx,210,10,360*0.35,360,'#22242c',0.6);
+  ctx.textAlign='center';
+  ctx.fillStyle='#f59e0b'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'NEXT MEETING · IN 18M',233,138);
+  ctx.fillStyle='#f3ece5'; ctx.font='700 32px Inter,sans-serif'; txt(ctx,'Design Sync',233,222);
+  ctx.fillStyle='#9b9590'; ctx.font='600 18px Inter,sans-serif'; txt(ctx,'12:00 · 30 min',233,262);
+  ctx.fillStyle='#60a5fa'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'TAP TO OPEN ON MAC',233,322);
+}
+
+function drawDockerTile(ctx){
+  cls(ctx);
+  pixelArc(ctx,210,10,0,360,'#34d399',0.85);
+  ctx.textAlign='center';
+  ctx.fillStyle='#34d399'; ctx.font='700 14px Inter,sans-serif'; txt(ctx,'HOMESERVER HEALTH',233,116);
+  [['HomeBot API','OK','#34d399',186],['Companion','OK','#34d399',232],['Cinema','OK','#34d399',278],['Docker 8/8','OK','#60a5fa',324]].forEach(([k,v,c,y])=>{
+    ctx.textAlign='left'; ctx.fillStyle='#dcd6d0'; ctx.font='600 18px Inter,sans-serif'; txt(ctx,k,112,y);
+    ctx.textAlign='right'; ctx.fillStyle=c; ctx.font='700 18px Inter,sans-serif'; txt(ctx,v,354,y);
+  });
+}
+
+function drawAddTile(ctx){
+  cls(ctx);
+  pixelArc(ctx,206,8,0,360,'#2c2e3b',0.9);
+  ctx.fillStyle='#34d399';
+  ctx.fillRect(223,156,20,96);
+  ctx.fillRect(185,194,96,20);
+  ctx.textAlign='center';
+  ctx.fillStyle='#f3ece5'; ctx.font='700 24px Inter,sans-serif'; txt(ctx,'ADD TILE',233,306);
+  ctx.fillStyle='#8b8580'; ctx.font='500 15px Inter,sans-serif'; txt(ctx,'Open Tile Store',233,336);
+}
+
+// ---------- TILE STORE CATALOG ----------
+const CATALOG = [
+  { id:'room',     name:'Room Quadrants',   tpl:'quad_arcs',    col:'#f2994a', defaultOn:true,  desc:'WORK / MOVIE / SLEEP / AIR pixel arcs + live 27° Air readout.', fn:drawRoomTile },
+  { id:'pulse',    name:'Live System Pulse', tpl:'sparkline_kv', col:'#34d399', defaultOn:true,  desc:'Scrolling CPU sparkline, net MB/s, and top 3 hungry apps (stats.py).', fn:drawPulseTile },
+  { id:'git',      name:'Git & Build Streak', tpl:'matrix_grid', col:'#39d353', defaultOn:true,  desc:'Contribution pixel matrix, streak ring, commits today, test badge.', fn:drawGitTile },
+  { id:'macros',   name:'Mac Macro Remote',  tpl:'button_ring',  col:'#5fd4e6', defaultOn:true,  desc:'LOCK, AWAKE, DND, MUTE, BUILD one-thumb Mac control ring.', fn:drawMacrosTile },
+  { id:'printer',  name:'3D Printer Live',   tpl:'metric_ring',  col:'#38bdf8', defaultOn:false, desc:'Progress ring, time remaining, bed & nozzle temps from HomeBot.', fn:drawPrinterTile },
+  { id:'calendar', name:'Next Meeting',      tpl:'metric_ring',  col:'#f59e0b', defaultOn:false, desc:'Countdown ring to next calendar event + tap to open link on Mac.', fn:drawCalendarTile },
+  { id:'docker',   name:'HomeServer Health', tpl:'sparkline_kv', col:'#60a5fa', defaultOn:false, desc:'API, Companion, Cinema, and Docker container status at a glance.', fn:drawDockerTile },
+];
+
+let installed = ['room', 'pulse', 'git', 'macros'];
+try {
+  const s = JSON.parse(localStorage.getItem('hb_watch_tiles') || 'null');
+  if (Array.isArray(s) && s.length) installed = s.filter(id => CATALOG.some(c => c.id === id));
+} catch {}
+
+let current = 'home'; // 'home' | 'crew' | 'media' | 'pet' | 'store' | tile id
+let statsOpen = false;
+let tick = 0;
+
+function saveTiles() {
+  try { localStorage.setItem('hb_watch_tiles', JSON.stringify(installed)); } catch {}
+  renderRailAndStore();
+}
+function resetStore() { installed = CATALOG.filter(c => c.defaultOn).map(c => c.id); saveTiles(); go('home'); }
+function toggleTile(id) {
+  if (installed.includes(id)) {
+    installed = installed.filter(x => x !== id);
+    if (current === id) current = 'home';
+  } else {
+    installed.push(id);
+  }
+  saveTiles();
+}
+function moveTile(id, dir) {
+  const i = installed.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= installed.length) return;
+  [installed[i], installed[j]] = [installed[j], installed[i]];
+  saveTiles();
+}
+
+const railCtxs = {};
+function renderRailAndStore() {
+  const rail = document.getElementById('tile-rail');
+  const railIds = [...installed, 'store'];
+  rail.innerHTML = railIds.map((id, i) => {
+    const isStore = id === 'store';
+    const meta = isStore ? { name:'Tile Store' } : CATALOG.find(c => c.id === id);
+    const active = current === id ? 'active' : '';
+    const arrow = i > 0 ? '<span class="mini-arrow">→</span>' : '';
+    const tag = isStore ? '<span class="tag store">+ STORE</span>' : `<span class="tag tile">TILE ${i+1}</span>`;
+    return `${arrow}<div class="node" onclick="go('${id}')"><div class="bezel ${active}" id="bz-${id}"><canvas id="cv-t-${id}" width="466" height="466"></canvas></div><div class="lbl">${tag}<strong>${meta.name}</strong></div></div>`;
+  }).join('');
+
+  Object.keys(railCtxs).forEach(k => delete railCtxs[k]);
+  railIds.forEach(id => { railCtxs[id] = document.getElementById('cv-t-' + id).getContext('2d'); });
+
+  document.getElementById('store-count').textContent = `${installed.length} active · ${CATALOG.length - installed.length} available in store`;
+  document.getElementById('store-grid').innerHTML = CATALOG.map(c => {
+    const on = installed.includes(c.id);
+    const idx = installed.indexOf(c.id);
+    return `
+      <div class="store-card ${on ? 'on' : ''}">
+        <div class="store-top">
+          <div class="store-name"><span class="dot" style="background:${c.col}"></span>${c.name}</div>
+          <span class="tag ${on ? 'store' : ''}">${on ? '#' + (idx + 1) : 'STORE'}</span>
+        </div>
+        <div class="store-desc">${c.desc}</div>
+        <div class="store-meta">tpl: ${c.tpl}</div>
+        <div class="store-actions">
+          <button class="${on ? 'installed' : 'primary'}" onclick="toggleTile('${c.id}')">${on ? 'Installed ✓' : '+ Add Tile'}</button>
+          ${on ? `<button onclick="moveTile('${c.id}',-1)">←</button><button onclick="moveTile('${c.id}',1)">→</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+  updateSimHeader();
+}
+
+function go(id) {
+  current = id;
+  ['home','crew','media','pet',...installed,'store'].forEach(k => {
+    const el = document.getElementById('bz-' + k);
+    if (el) el.classList.toggle('active', k === id);
+  });
+  updateSimHeader();
+}
+
+function updateSimHeader() {
+  const titleEl = document.getElementById('sim-title');
+  const hintEl = document.getElementById('sim-hint');
+  const lbl = {
+    home: ['HOME · ' + (statsOpen ? 'Stats-Up Crosshair' : 'Avatar-First'), 'Tap dial to toggle Avatar-First ↔ Stats-Up. Press → to walk the Tile Carousel.'],
+    crew: ['↑ FIXED · Crew (Claude + Gemini)', 'Dual pixel quota arcs + repo rows. Press ↓ to return Home.'],
+    media: ['← FIXED · Media + Pixel Equalizer', '28-bar LED pixel EQ orbiting Stepped Chonk Cat. Press → to return Home.'],
+    pet: ['↓ FIXED · Pixel Pet / Desk Buddy', 'Tap the dial to PET / PLAY and watch XP grow! Press ↑ to return Home.'],
+    store: ['+ TILE STORE (Galaxy Watch Style)', 'Toggle or reorder tiles in the Tile Store panel to update the live carousel →'],
+  };
+  if (lbl[current]) {
+    titleEl.textContent = lbl[current][0];
+    hintEl.textContent = lbl[current][1];
+  } else {
+    const i = installed.indexOf(current);
+    const meta = CATALOG.find(c => c.id === current);
+    titleEl.textContent = `TILE ${i+1}/${installed.length} · ${meta ? meta.name : current}`;
+    hintEl.textContent = 'Tap-only glance tile — zero swipe conflicts! Press ← or → to slide through tiles.';
+  }
+  const leftBtn = document.getElementById('btn-left');
+  const rightBtn = document.getElementById('btn-right');
+  const rail = ['home', ...installed, 'store'];
+  const ri = rail.indexOf(current);
+  leftBtn.textContent = ri > 0 ? '← Back' : '← Media';
+  rightBtn.textContent = ri >= 0 && ri < rail.length - 1 ? 'Next →' : (current === 'media' ? 'Home →' : 'Tiles →');
+}
+
+function nav(dir) {
+  const rail = ['home', ...installed, 'store'];
+  const ri = rail.indexOf(current);
+  if (dir === 'home') { go('home'); return; }
+  if (dir === 'up') { go(current === 'pet' ? 'home' : 'crew'); return; }
+  if (dir === 'down') { go(current === 'crew' ? 'home' : 'pet'); return; }
+  if (dir === 'left') {
+    if (current === 'home') go('media');
+    else if (ri > 0) go(rail[ri - 1]);
+    else go('home');
+    return;
+  }
+  if (dir === 'right') {
+    if (current === 'media') go('home');
+    else if (ri >= 0 && ri < rail.length - 1) go(rail[ri + 1]);
+    else go('store');
+  }
+}
+
+function toggleStats() {
+  statsOpen = !statsOpen;
+  document.getElementById('btn-stats').classList.toggle('active', statsOpen);
+  if (current !== 'home') go('home');
+  updateSimHeader();
+}
+
+function onHeroTap() {
+  if (current === 'home') toggleStats();
+  else if (current === 'pet') triggerPetAction(['PURR!', 'PLAY!', 'BREW!'][tick % 3]);
+  else if (current === 'store') {
+    const next = CATALOG.find(c => !installed.includes(c.id));
+    if (next) { toggleTile(next.id); go(next.id); }
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowUp') { e.preventDefault(); nav('up'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); nav('down'); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); nav('left'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); nav('right'); }
+  else if (e.key === 'Enter') onHeroTap();
+});
+
+const fixedCtxs = {
+  home: document.getElementById('cv-home').getContext('2d'),
+  crew: document.getElementById('cv-crew').getContext('2d'),
+  media: document.getElementById('cv-media').getContext('2d'),
+  pet: document.getElementById('cv-pet').getContext('2d'),
+  sim: document.getElementById('cv-sim').getContext('2d'),
+};
+
+function drawById(ctx, id, t, ms, showPager) {
+  if (id === 'home') drawHome(ctx, t, ms);
+  else if (id === 'crew') drawCrew(ctx, t);
+  else if (id === 'media') drawMediaEq(ctx, t, ms);
+  else if (id === 'pet') drawPet(ctx, t, ms);
+  else if (id === 'store') drawAddTile(ctx);
+  else {
+    const m = CATALOG.find(c => c.id === id);
+    if (m) m.fn(ctx, t, ms);
+  }
+  if (showPager) {
+    const rail = [...installed, 'store'];
+    const ri = rail.indexOf(id);
+    if (ri >= 0) dotsTop(ctx, ri, rail.length);
+  }
+}
+
+renderRailAndStore();
+setInterval(() => tick++, 400);
+function loop(ms) {
+  seenText.length = 0;
+  drawHome(fixedCtxs.home, tick, ms);
+  drawCrew(fixedCtxs.crew, tick);
+  drawMediaEq(fixedCtxs.media, tick, ms);
+  drawPet(fixedCtxs.pet, tick, ms);
+  Object.keys(railCtxs).forEach(id => drawById(railCtxs[id], id, tick, ms, false));
+  drawById(fixedCtxs.sim, current, tick, ms, true);
+
+  const bad = new Set();
+  for (const s of seenText) for (const ch of s) if (!safeChar(ch)) bad.add(ch);
+  const b = document.getElementById('glyph-badge');
+  b.className = bad.size ? 'badge warn' : 'badge';
+  b.textContent = bad.size ? 'Missing: ' + [...bad].join(' ') : 'Glyphs OK (ASCII + ° · …)';
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

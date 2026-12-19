@@ -152,37 +152,37 @@ def main():
 
     make_strip(
         os.path.join(out_dir, "strip-1-core.png"),
-        "Core Pixel-Block UI",
+        "Watch OS Fixed Cross · Pixel-Block UI",
         "466x466 ROUND AMOLED · LVGL 8.4",
         [
             (render_profile_dial("idle_0", "#e07a5f", "#ffd166", "All good · CPU 28%", [0.28, 0.58, 0.49, 0.25]), "Home · Avatar-First",  "Dim rim + smart caption"),
             (sim("p4_stats_crosshair.png"), "Stats-Up · Crosshair", "Tap center or edge"),
-            (sim("p1_room.png"),           "Room · Quadrant Arcs", "Swipe right from Home"),
-            (sim("p3_action_wheel.png"),   "Action Wheel · 1-Thumb", "Swipe down from Home"),
+            (sim("p2_crew.png"),            "Crew · Claude + Gemini", "Swipe up · Dual quota arcs"),
+            (sim("w_pet.png"),              "Pixel Pet · Desk Buddy", "Swipe down · XP + toys"),
         ],
     )
 
     make_strip(
         os.path.join(out_dir, "strip-2-agents-media.png"),
-        "AI Crew, Media & Cinema Mode",
-        "CLAUDE CODE + GEMINI + SPOTIFY + CINEMA",
+        "Dynamic Tile Carousel · Plugin-Driven",
+        "SWIPE RIGHT · ZERO-REFLASH JSON TILES",
         [
-            (sim("p2_crew.png"),          "Crew · Claude + Gemini", "Swipe up · Dual quota arcs"),
-            (sim("p5_music_pixel.png"),   "Media · Pixel Volume",   "Swipe left · Square knob"),
-            (sim("m0_movie_playing.png"), "Movie Mode · Playing",   "Amber cat + pixel reel"),
-            (sim("m1_movie_paused.png"),  "Movie Mode · Paused",    "Auto-loafs asleep"),
+            (sim("w_tile_room.png"),   "Room · Quadrant Arcs",  "Tile 1 · Live temp & air"),
+            (sim("w_tile_pulse.png"),  "Pulse · Sparkline KV",  "Tile 2 · Top CPU/RAM/Net"),
+            (sim("w_tile_git.png"),    "Git Streak · Heatmap",  "Tile 3 · Live GitHub API"),
+            (sim("w_tile_macros.png"), "Mac Macros · 1-Thumb",  "Tile 4 · Lock/Awake/Mute"),
         ],
     )
 
     make_strip(
         os.path.join(out_dir, "strip-3-alerts-seek.png"),
-        "Live Seek, Pop-In Alerts & States",
-        "REAL-TIME HOOKS + TELEMETRY",
+        "Media EQ, Cinema Mode, Pop-Ins & Tile Store",
+        "SWIPE LEFT + AUTO CINEMA + WEB STORE",
         [
-            (sim("m3_movie_seek.png"),  "Movie Seek · Drag Reel", "Guard prevents stray taps"),
-            (sim("p0_chonk_popin.png"), "Pop-In Alert · Waiting", "Top-layer instant toast"),
-            (render_profile_dial("error", "#f97316", "#ef4444", "Hot · CPU 96%", [0.96, 0.89, 0.49, 0.92]), "Thermal Alert · Hot", "CPU >= 92% crimson rim"),
-            (sim("m2_episode_end.png"), "Episode End · Next Up",  "Auto-shows Next chip"),
+            (sim("w_media_eq.png"),     "Media · 28-Bar Pixel EQ", "Swipe left · Square knob"),
+            (sim("m0_movie_playing.png"), "Movie Mode · Playing",  "Amber cat + pixel reel"),
+            (sim("p0_chonk_popin.png"), "Pop-In Alert · Opaque",   "Top-layer instant toast"),
+            (sim("w_tile_store.png"),   "+ Add Tile · Store Card", "Open 127.0.0.1:8346"),
         ],
     )
 

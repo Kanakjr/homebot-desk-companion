@@ -63,8 +63,8 @@ Run a second copy for testing without touching the live one:
 - Unknown message types and fields are ignored, so the board and the companion can be upgraded
   in either order.
 - Add a test for every new message or rule.
-- Repo rules: local HomeServer git, **no remote, never push**; `gitleaks git --pre-commit --staged --redact`
-  before committing.
+- Repo rules: public GitHub repo `Kanakjr/homebot-desk-companion`; run `gitleaks git --pre-commit --staged --redact`
+  before committing. Never commit `.env` or `plugins.json`.
 
 ## Safety rules
 
@@ -75,8 +75,11 @@ Run a second copy for testing without touching the live one:
    installed `.env` (e.g. `AMBIENCE=on`) without Kanak's OK.
 3. The companion never approves or answers Claude Code prompts; `focus_session` only brings a window forward.
 
-## State (2026-12-18)
+## State (2026-12-19)
 
-Installed version includes `sys` stats (deployed 2026-12-17; previous version backed up as
-`~/HomeServer/Apps/homebot-companion/companion.py.pre-sys-2026-12-17`). Ambience is in dry-run mode.
-v2 work (context engine, agents, hooks, usage) is planned in milestone M1 of the board's plan.
+Live service runs **Watch OS 2.1 Plugin Architecture** (`~/HomeServer/Apps/homebot-companion/`, pre-watchos backups `*.pre-watchos-2026-12-19`):
+- `plugin_manager.py` auto-loads `plugins/*.py`, persists order/toggles/settings in `plugins.json` (gitignored; template `plugins.example.json`), and renders declarative JSON tiles (`tiles_meta`, `tile`) over TCP `:8345`.
+- `hookserver.py` serves localhost **Web Tile Store UI** (`http://127.0.0.1:8346/`), tile APIs (`/tiles`, `/tiles/toggle`, `/tiles/move`, `/tiles/settings`), plus token-gated `/claude`, `/build`, `/state`.
+- `agents.py` tracks live Claude Code hooks + auto-discovers active Antigravity/Gemini transcripts (`~/.gemini/antigravity/brain/*/transcript.jsonl`) and estimates both quotas (`usage` 5h/24h incl. `cache_creation_input_tokens`, `gemini_usage` 5h transcript activity).
+- Built-in plugins: `room_homebot.py`, `sys_pulse.py`, `git_streak.py` (real `gh api graphql` + local git fallback), `mac_macros.py` (safe `pmset`/`caffeinate`/`osascript` controls), plus optional store tiles `printer_3d.py`, `calendar_next.py`, `health_ops.py`.
+- Tests: `/opt/homebrew/bin/python3 -m unittest -v test_companion test_v2_context test_plugins` (23/23 passing).

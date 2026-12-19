@@ -1,0 +1,12 @@
+{
+  "tile_order": ["room", "pulse", "git", "macros"],
+  "plugins": {
+    "room":     { "enabled": true },
+    "pulse":    { "enabled": true,  "cpu_alert_pct": 92 },
+    "git":      { "enabled": true,  "github_user": "", "repo_path": "" },
+    "macros":   { "enabled": true },
+    "printer":  { "enabled": false },
+    "calendar": { "enabled": false },
+    "ops":      { "enabled": false }
+  }
+}

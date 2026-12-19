@@ -18,5 +18,6 @@ void companion_cmd(const char *a, float v = NAN);
 void companion_ambience(const char *preset);
 // UI v2 board -> hub messages (read-only agent focus, card lock, pop-in dismissal).
 void companion_focus_session(const char *session_id);
+void companion_tile_action(const char *tile_id, const char *action_id);
 void companion_lock(const char *face);  // nullptr unlocks
 void companion_seen(const char *kind);

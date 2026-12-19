@@ -43,6 +43,7 @@ import urllib.request
 from agents import AgentRegistry
 from context import ContextEngine
 from hookserver import HookServer
+from plugin_manager import PluginManager
 from signals import sample_signals
 from stats import SysStats as ExtendedSysStats
 
@@ -248,6 +249,8 @@ class Hub:
         self.ctx_engine = ContextEngine()
         self.last_ctx = None
         self.last_signals = {"front_app": "", "idle_s": 0, "spotify": None}
+        self.plugins = PluginManager()
+        self.last_tiles_at = 0.0
         self.hook_server = None
 
     # ---- now playing ----
@@ -363,6 +366,9 @@ class Hub:
             await c.send({**self.np, "pos": round(self.position(), 1)})
             if self.sys:
                 await c.send(self.sys)
+            await c.send(self.agents.to_message())
+            for tile in await asyncio.to_thread(self.plugins.build_tiles, self.plugin_ctx()):
+                await c.send(tile)
         try:
             while True:
                 line = await reader.readline()
@@ -412,6 +418,18 @@ class Hub:
             await self.refresh_context()
         elif c.role == "board" and t == "seen":
             log.info("board dismissed pop-in: %s", msg.get("kind"))
+        elif c.role == "board" and t == "tile_action":
+            tid = str(msg.get("tile") or "")
+            aid = str(msg.get("a") or "")
+            ok, text = await asyncio.to_thread(self.plugins.handle_action, tid, aid, self.plugin_ctx())
+            await c.send({
+                "t": "event",
+                "kind": "macro",
+                "text": text[:48],
+                "mood": "happy" if ok else "worried",
+                "target": "orbit",
+            })
+            await self.broadcast_tiles()
         elif t == "ping":
             await c.send({"t": "pong"})
 
@@ -458,16 +476,57 @@ class Hub:
         if ev:
             await self.broadcast_boards(ev)
 
+    def plugin_ctx(self):
+        return {
+            "sys": self.sys,
+            "signals": self.last_signals,
+            "agents": self.agents.to_message(),
+            "np": self.np,
+        }
+
+    async def broadcast_tiles(self):
+        tiles = await asyncio.to_thread(self.plugins.build_tiles, self.plugin_ctx())
+        await self.broadcast_boards({"t": "tiles_meta", "count": len(tiles)})
+        for tile in tiles:
+            await self.broadcast_boards(tile)
+
     def debug_state(self):
         return {
             "signals": self.last_signals,
             "context": self.last_ctx,
             "agents": self.agents.to_message(),
             "sys": self.sys,
+            "tiles": self.plugins.build_tiles(self.plugin_ctx()),
+        }
+
+    def tile_api_handlers(self):
+        async def _toggle(p):
+            ok = self.plugins.set_enabled(str(p.get("id") or ""), bool(p.get("enabled")))
+            if ok:
+                await self.broadcast_tiles()
+            return {"ok": ok, "catalog": self.plugins.list_catalog()}
+
+        async def _move(p):
+            ok = self.plugins.move_tile(str(p.get("id") or ""), int(p.get("delta") or 0))
+            if ok:
+                await self.broadcast_tiles()
+            return {"ok": ok, "catalog": self.plugins.list_catalog()}
+
+        async def _settings(p):
+            ok = self.plugins.update_settings(str(p.get("id") or ""), p.get("patch") or {})
+            if ok:
+                await self.broadcast_tiles()
+            return {"ok": ok, "catalog": self.plugins.list_catalog()}
+
+        return {
+            "list": lambda: {"catalog": self.plugins.list_catalog()},
+            "toggle": _toggle,
+            "move": _move,
+            "settings": _settings,
         }
 
     async def sys_loop(self):
-        """Mac health + context signals, sampled only while a board is connected."""
+        """Mac health + context signals + tiles, sampled only while a board is connected."""
         while True:
             if self.boards:
                 self.sys = await asyncio.to_thread(self.stats.sample)
@@ -477,6 +536,11 @@ class Hub:
                     await self.broadcast_boards(ev)
                 self.last_signals = await asyncio.to_thread(sample_signals)
                 await self.refresh_context()
+                now = time.monotonic()
+                if now - self.last_tiles_at >= 8.0:
+                    self.last_tiles_at = now
+                    await self.broadcast_boards(self.agents.to_message())
+                    await self.broadcast_tiles()
             await asyncio.sleep(self.cfg.stats_s)
 
     def start_mdns(self):
@@ -492,7 +556,8 @@ class Hub:
             sys.exit(2)
         self.server = await asyncio.start_server(self.handle, self.cfg.bind, self.cfg.port, limit=MAX_LINE * 2)
         self.hook_server = HookServer(
-            self.cfg.hook_port, self.cfg.hook_token, self.on_claude_hook, self.on_build_hook, self.debug_state
+            self.cfg.hook_port, self.cfg.hook_token, self.on_claude_hook, self.on_build_hook,
+            self.debug_state, self.tile_api_handlers()
         )
         await self.hook_server.start()
         log.info("listening on %s:%d, ambience %s", self.cfg.bind, self.cfg.port,

@@ -25,6 +25,7 @@
 #include "ctx_types.h"
 #include "chonk_popin.h"
 #include "pixel_ui.h"
+#include "watch_screens.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -1230,6 +1231,15 @@ static void mac_chonk_draw_cb(lv_event_t *e) {
 }
 
 static void mac_chonk_tick_cb(lv_timer_t *) {
+  if (s_screen == UI_PET) {
+    watch_pet_tick();
+    return;
+  }
+  if (s_screen == UI_MUSIC) {
+    HbMedia *mm = media_sel();
+    watch_eq_tick(mm && !strcmp(mm->state, "playing"));
+    return;
+  }
   if (s_screen == UI_CREW && cr_canvas) {
     cr_step_tick++;
     for (int i = 0; i < 3; i++) if (cr_cat[i] && !lv_obj_has_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(cr_cat[i]);
@@ -1782,6 +1792,17 @@ static void build_action_wheel(lv_obj_t *t) {
   }
 }
 
+static void tile_room_scene_cb(int q) {
+  if (q == 0) run_scene(2);       // WORK
+  else if (q == 1) run_scene(0);  // MOVIE
+  else if (q == 2) run_scene(3);  // SLEEP
+  else {
+    HbEntity *f = purifier();
+    if (f) command_mode(*f, f->on ? "auto" : "favorite");
+    else show_toast("Air purifier toggle", true);
+  }
+}
+
 static void render_screen(int s) {
   switch (s) {
     case UI_LIGHTS: render_room_pixel(); break;
@@ -1789,6 +1810,11 @@ static void render_screen(int s) {
     case UI_MAC: render_mac(); break;
     case UI_CLOCK: if (act_canvas) lv_obj_invalidate(act_canvas); break;
     case UI_CREW: render_crew(); break;
+    case UI_PET: watch_pet_tick(); break;
+    case UI_TILES:
+      watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, tile_room_scene_cb);
+      watch_tiles_render();
+      break;
     default: break;
   }
 }
@@ -2054,6 +2080,8 @@ static void open_from_home(int s) {
     case UI_MAC: open_screen(s, 0, 70, true); break;
     case UI_CLOCK: open_screen(s, 0, -70, true); break;
     case UI_CREW: open_screen(s, 0, 70, true); break;
+    case UI_PET: open_screen(s, 0, -70, true); break;
+    case UI_TILES: open_screen(s, 70, 0, true); break;
     default: break;
   }
 }
@@ -2107,8 +2135,23 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
   const int dx = T.p.x - T.p0.x, dy = T.p.y - T.p0.y;
   if (T.swipe) {
     if (T.screen0 == UI_MAC) {
-      if (abs(dx) >= abs(dy)) open_from_home(dx > 0 ? UI_LIGHTS : UI_MUSIC);
-      else open_from_home(dy < 0 ? UI_CREW : UI_CLOCK);
+      if (abs(dx) >= abs(dy)) {
+        if (dx < 0) {
+          watch_tiles_goto(0);
+          open_from_home(UI_TILES);  // SWIPE RIGHT -> Tile Carousel (Room, Pulse, Git, Macros, + Store)
+        } else {
+          open_from_home(UI_MUSIC);  // SWIPE LEFT -> Media + Pixel Equalizer
+        }
+      } else {
+        open_from_home(dy < 0 ? UI_CREW : UI_PET);  // UP -> Crew, DOWN -> Pixel Pet
+      }
+    } else if (T.screen0 == UI_TILES) {
+      if (abs(dx) >= abs(dy)) {
+        if (dx < 0) watch_tiles_next();
+        else if (!watch_tiles_prev()) open_screen(UI_MAC, 0, 0, false);
+      } else {
+        open_screen(UI_MAC, 0, 0, false);
+      }
     } else if (T.screen0 != UI_HOME) {
       open_screen(UI_MAC, 0, 0, false);
     } else if (abs(dx) >= abs(dy)) {
@@ -2184,6 +2227,15 @@ static void clock_tick_cb(lv_timer_t *) {
   char buf[8];
   strftime(buf, sizeof buf, "%H:%M", &tm);
   if (strcmp(buf, lv_label_get_text(home_time))) lv_label_set_text(home_time, buf);
+  if (s_screen == UI_PET) {
+    watch_pet_tick();
+    return;
+  }
+  if (s_screen == UI_MUSIC) {
+    HbMedia *mm = media_sel();
+    watch_eq_tick(mm && !strcmp(mm->state, "playing"));
+    return;
+  }
   if (s_screen == UI_CREW && cr_canvas) {
     cr_step_tick++;
     render_crew();
@@ -2264,6 +2316,14 @@ void ui_on_event(const PopinEvent &ev) {
   chonk_popin_show(ev, col);
 }
 
+void ui_on_tiles_meta(int count) {
+  watch_tiles_set_meta(count);
+}
+
+void ui_on_tile(const TileData &tile) {
+  watch_tiles_upsert(tile);
+}
+
 void ui_on_control_done(const char *entity_id, bool ok) {
   Pending *p = pend_find(entity_id, false);
   if (p && p->inflight) p->inflight--;
@@ -2337,9 +2397,13 @@ void ui_init() {
   for (int i = 1; i < UI_SCREEN_COUNT; i++) ov[i] = mk_overlay(scr);
   build_room_pixel(ov[UI_LIGHTS]);  // Pixel Radial Quadrant Arcs (Variation A)
   build_music(ov[UI_MUSIC]);
+  watch_eq_build(ov[UI_MUSIC]);     // 28-bar radial LED Pixel Equalizer on Media
   build_mac(ov[UI_MAC]);
-  build_action_wheel(ov[UI_CLOCK]); // Pixel Rotary Action Wheel (Variation D)
-  build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows (Variation A)
+  build_action_wheel(ov[UI_CLOCK]); // Legacy compat
+  build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows
+  watch_pet_build(ov[UI_PET]);      // Interactive Pixel Pet / Desk Buddy (SWIPE DOWN)
+  watch_tiles_build(ov[UI_TILES]);  // Dynamic Galaxy Watch-style Tile Carousel + Store (SWIPE RIGHT)
+  watch_tiles_set_room(s_view.temperature, s_view.humidity, s_view.pm25, tile_room_scene_cb);
 
   movie_build(scr, home, CAT_DY);  // above the screens, below the toast
   movie_set_on_change([] {

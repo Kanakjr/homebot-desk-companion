@@ -71,7 +71,7 @@ class TestContextEngine(unittest.TestCase):
 
 class TestAgentRegistry(unittest.TestCase):
     def test_hook_lifecycle(self):
-        reg = AgentRegistry(claude_dir="/nonexistent-test-dir")
+        reg = AgentRegistry(claude_dir="/nonexistent-test-dir", gemini_dir="/nonexistent-test-dir")
         reg.on_hook({"hook_event_name": "SessionStart", "session_id": "s1", "cwd": "/tmp/homebot-bot"}, now=100)
         self.assertTrue(reg.has_active(now=110))
         reg.on_hook({
