@@ -4,7 +4,7 @@ A round **466×466 AMOLED** that sits on your desk and shows your music, lights,
 
 **→ Install it from your browser: [kanakjr.github.io/homebot-desk-companion](https://kanakjr.github.io/homebot-desk-companion/)** (firmware 2.4, works out of the box in demo mode).
 
-**How it got here:** [The journey](docs/JOURNEY.md): from a few swipeable pages to an installable desk companion, with what changed and why at each step. And the [tap-gesture study](docs/GESTURES.md): teaching the board to feel a knock.
+**How it got here:** [The journey](docs/JOURNEY.md): from a few swipeable pages to an installable desk companion, with what changed and why at each step. And the [tap-gesture study](docs/GESTURES.md): teaching the board to feel a knock, and why the touch screen vetoed it.
 
 > **Interactive Design Studios** (open directly in any browser):
 > - [`homebot-bot/docs/ui-v2/watch-os-blueprint.html`](homebot-bot/docs/ui-v2/watch-os-blueprint.html) — Watch OS spatial map, interactive D-pad simulator, Tile Store catalog & glyph auditor

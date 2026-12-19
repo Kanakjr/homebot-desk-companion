@@ -168,6 +168,8 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
   `.github/workflows/pages.yml` builds it on a clean runner, scans the strings and deploys `site/` + the flasher parts.
 - `src/demo.{h,cpp}`: the demo data (also `scenario demo` / `demo_tick` in the live emulator).
 - `src/imu_stream.{h,cpp}` + `tools/gestures/`: raw 500 Hz accel + gyro over USB for designing tap gestures.
+  Don't run the IMU fast in normal use: the FT3168 touch chip shares the I2C bus and drops out for ~4 s at a time
+  (docs/GESTURES.md, "What happened on the board"). Tap gestures are parked on `experiment/board-taps`.
 - Cinema: no seek controls on the board (Kanak). Double-tap the cat = lights scene (`ui_dim_scene_toggle`: lights that are
   on go to 20%, again or the film ending puts them back; plugs and metered devices are never touched).
 - Home: the "Needs you" pill shows while any agent waits; tap it or press BOOT on home to focus that session (focus only).

@@ -27,6 +27,7 @@ what didn't work, and the numbers along the way. It's kept up to date as the pro
 | Dec 19 | 2.4: install from the browser, demo mode, setup network, OTA, Cinema lights scene, "Needs you" | Making it buildable by others is a different product than making it work for me |
 | Dec 19 | Security review before going public: a cross-site request hole on the settings page, fixed | "Write-only secrets" means nothing if any web page can change where they're sent |
 | Dec 19 | Tap gestures from the motion sensor: one recorded session, 25/30 classified, zero false triggers | Record first, then design: my knocks always come in twos |
+| Dec 20 | Tap gestures on the board: they worked, and knocked out the touch screen. Not shipped | Shared wires are a shared budget. A clean study doesn't mean the hardware can afford it |
 
 ---
 
@@ -212,6 +213,20 @@ milliseconds of every tap.
 
 The full study, with every graph: **[GESTURES.md](GESTURES.md)**.
 
+### …and why it didn't ship
+
+On the board, the taps worked first time. Then the touch screen went dead. The touch chip and the
+motion sensor share one pair of I2C wires, and reading the sensor 500 times a second made the touch
+chip drop out for ~4 s at a time, about 17 times in 5 minutes against once on the shipped firmware.
+A day of hands-off soak tests ruled out the knocking, the gyro and the read rate. The sensor's own
+built-in tap detector kept touch healthier but got left vs right right 0 times out of 10. Touch
+matters more than taps, so taps were parked on a branch.
+
+![Touch dropouts](journey/gestures/touch-dropouts.png)
+
+What I'd tell myself: **test the whole board under the new load before polishing the feature.** The
+first 40 seconds of the board test looked perfect.
+
 ---
 
 ## How it was built
@@ -238,12 +253,13 @@ The full study, with every graph: **[GESTURES.md](GESTURES.md)**.
 | UX checks | 82, 5 failing (minor, known) |
 | Motion stream | 502 samples/s, ~0.002 g resting noise |
 | Tap study | weakest tap 0.30 g vs worst noise 0.15 g; 25/30 classified; 0 false triggers |
+| Touch dropouts (5 min, hands-off) | 1 on 2.4; 17 with 500 Hz sensor reads; 3 with the sensor's tap detector |
 
 ## For the blog post
 
 - Hero image: [`site/img/og.jpg`](../site/img/og.jpg); home evolution: [`journey/home-evolution.png`](journey/home-evolution.png).
-- Story arc: works → cute → *in the way* → design → measure → remove → let others build → security → gestures.
+- Story arc: works → cute → *in the way* → design → measure → remove → let others build → security → gestures → the hardware says no.
 - Gesture graphs: [GESTURES.md](GESTURES.md) (`journey/gestures/`), redrawn by `homebot-bot/tools/gestures/figures.py`.
 - Rules: no price, don't call it a smartwatch ("a mini companion for my desk").
 - Still to capture: a short video of SKIP INTRO and the double-tap dim on the real board, a photo of
-  the board mounted on the monitor, a clip of knock-knock once it's on the board.
+  the board mounted on the monitor, the soak-test log scrolling as touch drops out (the "it worked for 40 seconds" moment).
