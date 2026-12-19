@@ -10,6 +10,24 @@ A round **466×466 AMOLED** desk companion built around the **Stepped Chonk Cat*
 
 ---
 
+## Screen Gallery
+
+Rendered directly from the LVGL 8.4 desktop simulator and the 12×10 `uint16_t` Stepped Chonk Cat bitmasks (`homebot-bot/tools/sim/make_showcase.py`).
+
+### 1. Core Pixel-Block UI
+![Core Pixel-Block UI](assets/strip-1-core.png)
+
+### 2. AI Crew, Media & Cinema Mode
+![AI Crew, Media & Cinema Mode](assets/strip-2-agents-media.png)
+
+### 3. Live Seek, Pop-In Alerts & States
+![Live Seek, Pop-In Alerts & States](assets/strip-3-alerts-seek.png)
+
+### 4. Stepped Chonk Cat Context Profiles
+![Stepped Chonk Cat Context Profiles](assets/strip-4-profiles.png)
+
+---
+
 ## System Architecture
 
 ```mermaid
