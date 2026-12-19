@@ -25,7 +25,7 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {
 
 // HomeBot core API on the Mac mini (FastAPI, port 8321).
 // This is a DHCP address on the LAN; reserve it in the router or update it here if it changes.
-#define HOMEBOT_HOST "192.168.68.100"
+#define HOMEBOT_HOST "192.168.1.100"
 #define HOMEBOT_PORT 8321
 
 // Value of HOMEBOT_API_KEY from ~/HomeServer/Apps/homebot/.env (sent as X-API-Key).
@@ -35,5 +35,5 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {
 // copies it). The companion runs on the HomeBot Mac; the board finds it at HOMEBOT_HOST, or by
 // Bonjour if that fails. Leave the token empty to switch movie mode off.
 #define COMPANION_TOKEN "REPLACE_COMPANION"
-// #define COMPANION_HOST "192.168.68.100"
+// #define COMPANION_HOST "192.168.1.100"
 // #define COMPANION_PORT 8345

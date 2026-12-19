@@ -15,7 +15,7 @@ A round **466×466 AMOLED** desk companion built around the **Stepped Chonk Cat*
 ```mermaid
 flowchart LR
   subgraph MAC["Mac mini (HomeServer)"]
-    MC["MonitorControl / BenQ GW2790QT"]
+    MC["MonitorControl / External Display"]
     SP["Spotify & Active App\n(signals.py)"]
     CH["Claude Code Hooks\n(~/.claude/settings.json)"]
     AG["Antigravity / Gemini\nLocal Transcripts"]
@@ -114,7 +114,7 @@ flowchart TD
 | **Pixel-Block UI** | Shared [`pixel_ui.h`](homebot-bot/src/pixel_ui.h) primitives (`pixel_arc_draw`, `pixel_hline_draw`, `pixel_vline_draw`) powering Home, Stats-Up, Room, Media, Crew, Action Wheel, and Movie/Cinema seek reel. |
 | **Plugin Profiles** | Extensible [`avatar_profiles.{h,cpp}`](homebot-bot/src/avatar_profiles.cpp) registry with 11 profiles: `orbit`, `coding`, `waiting`, `build_run`, `build_ok`, `build_fail`, `music`, `cinema`, `hot`, `homebot`, `3d_print`. |
 | **Crew (Claude + Gemini)** | Live dual quota arcs — **Claude** (`~/.claude/projects/**/*.jsonl` 5h token estimate) + **Gemini** (local Antigravity transcript activity estimate) — with `CLD` / `GEM` badges and read-only `focus_session` window activation. |
-| **Brightness Sync** | Reads main **BenQ GW2790QT** brightness (`value16 * SwBrightness`) from MonitorControl (fallback: `DisplayServices`) and maps `0–100%` to AMOLED `20–185` (boot `0x5A`, night cap `36`). |
+| **Brightness Sync** | Reads main display brightness (`value16 * SwBrightness`) from MonitorControl (fallback: `DisplayServices`) and maps `0–100%` to AMOLED `20–185` (boot `0x5A`, night cap `36`). |
 | **Hooks & Pop-ins** | Safe `--dry-run`-first [`install_claude_hooks.py`](homebot-companion/scripts/install_claude_hooks.py) (timestamped backups), `bin/hb-claude-hook`, and `bin/hb-notify` for instant Stepped Chonk Cat toast pop-ins. |
 | **Desktop Simulator** | Headless LVGL SDL renderer (`homebot-bot/tools/sim/`) with partial-refresh mismatch checks (`0` mismatches) and PNG export for every screen. |
 

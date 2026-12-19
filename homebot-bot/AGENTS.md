@@ -138,6 +138,6 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
   - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + playback controls.
   - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + repo rows with dashed pixel dividers and read-only `focus_session`.
   - **SWIPE ↓ Desk Action Hub (`UI_CLOCK`)**: Pixel Rotary Action Wheel (`MOVIE`, `WORK`, `SLEEP`, `AIR`).
-- **Brightness sync**: Companion (`stats.py`) reads MonitorControl (`value16 * SwBrightness`) for the BenQ GW2790QT display (fallback: `DisplayServices`) and sends `"bright"` (0..100) inside `sys`; firmware maps it to AMOLED `20..185` (boot `0x5A`, night cap `36`).
+- **Brightness sync**: Companion (`stats.py`) reads MonitorControl (`value16 * SwBrightness`) for the main display (fallback: `DisplayServices`) and sends `"bright"` (0..100) inside `sys`; firmware maps it to AMOLED `20..185` (boot `0x5A`, night cap `36`).
 - **Scratchpad-first workflow**: Preview & validate scale, layout, and glyphs in `docs/ui-v2/{orbit-scratchpad,deck-scratchpad,variations}.html` before implementing. `hb_inter_*` fonts only contain ASCII `0x20–0x7E` plus `°`, `·`, `…` — never emit `µ`, `³`, or `—` in UI labels.
 - **Claude Code hooks**: Preview safely with `python3 ../homebot-companion/scripts/install_claude_hooks.py` (defaults to `--dry-run`; only pass `--apply` after Kanak reviews the diff).

@@ -260,7 +260,7 @@ That's fine at home. Don't point it at the public tunnel without TLS.
 ## HomeBot connection facts
 
 - Core API: FastAPI on port **8321**, bound to `0.0.0.0` (`Apps/homebot/run_server.py`).
-- Host: the Mac mini's LAN address, `192.168.68.100` at the time of writing. This is
+- Host: the Mac's LAN address, e.g. `192.168.1.100` (set in `secrets.h`). This is
   a DHCP address, so reserve it in the Deco app or update `secrets.h` if it changes.
 - Auth: an `X-API-Key` header on every `/api/*` route. `/api/health` is public, and
   the bot calls it at boot.
