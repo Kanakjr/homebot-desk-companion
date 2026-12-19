@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HomeBot UI v2 — Avatar-First & Context Animations Scratchpad</title>
+<style>
+  :root {
+    --bg: #0b0b0e;
+    --card: #141418;
+    --border: #24242c;
+    --text: #f3ece5;
+    --muted: #8b8580;
+    --accent: #e07a5f;
+    --cpu: #34d399;
+    --ram: #60a5fa;
+    --disk: #a78bfa;
+    --temp: #f59e0b;
+    --keep: #34d399;
+    --drop: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1160px; margin: 0 auto; }
+
+  /* Hero section: single Avatar-First + Segmented Thin Rim preview */
+  .hero {
+    display: grid;
+    grid-template-columns: 310px 1fr;
+    gap: 28px;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 24px 28px;
+    margin-bottom: 26px;
+  }
+  @media (max-width: 780px) {
+    .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  }
+  .dial-wrap {
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    background: #000;
+    box-shadow: 0 0 0 8px #1e1e24, 0 20px 44px rgba(0,0,0,0.7);
+    cursor: pointer;
+    overflow: hidden;
+    position: relative;
+  }
+  .dial-wrap canvas { width: 280px; height: 280px; display: block; }
+  .hero-info h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+  .hero-info .meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 99px;
+    background: #1e1e25;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .hero-info .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .hero-info p { margin: 0 0 14px; font-size: 14px; color: #bdb7b1; line-height: 1.5; max-width: 600px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  @media (max-width: 780px) { .hero-actions { justify-content: center; } }
+
+  button {
+    background: #1f1f26;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  button:hover { border-color: #444452; }
+  button.primary { background: var(--accent); color: #141012; border-color: var(--accent); font-weight: 600; }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .bar h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .tally { font-size: 13px; color: var(--muted); }
+  .tally strong { color: var(--text); }
+
+  /* 10 scenario cards */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    transition: border-color 0.14s ease, transform 0.14s ease;
+  }
+  .card:hover { border-color: #3f3f4c; transform: translateY(-1px); }
+  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(224,122,95,0.4); }
+  .card.dropped { opacity: 0.48; }
+  .mini-wrap {
+    width: 128px;
+    height: 128px;
+    border-radius: 50%;
+    background: #000;
+    box-shadow: 0 0 0 4px #1f1f26;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .mini-wrap canvas { width: 128px; height: 128px; display: block; }
+  .card-title { font-size: 14px; font-weight: 600; margin: 0 0 3px; text-align: center; }
+  .card-src {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+    background: #1c1c23;
+    padding: 2px 8px;
+    border-radius: 99px;
+    margin-bottom: 6px;
+    text-align: center;
+  }
+  .card-desc { font-size: 11.5px; color: #a7a19b; text-align: center; line-height: 1.4; min-height: 32px; margin-bottom: 10px; }
+  .vote {
+    display: flex;
+    gap: 5px;
+    width: 100%;
+  }
+  .vote button {
+    flex: 1;
+    padding: 5px 4px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+  .vote button.on-keep { background: rgba(52,211,153,0.18); border-color: var(--keep); color: var(--keep); font-weight: 600; }
+  .vote button.on-drop { background: rgba(239,68,68,0.18); border-color: var(--drop); color: var(--drop); font-weight: 600; }
+  .note {
+    margin-top: 22px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 18px;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .note strong { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div class="dial-wrap" onclick="toggleStats()" title="Click to shrink avatar & expand rim stats">
+      <canvas id="hero" width="466" height="466"></canvas>
+    </div>
+    <div class="hero-info">
+      <div class="meta"><span class="dot" id="hero-dot"></span><span id="hero-src">signals.py + stats.py</span></div>
+      <h1 id="hero-title">1 · Orbit Idle (Calm)</h1>
+      <p id="hero-desc">Default Avatar-First screen on pure black AMOLED. 4 thin dimmed quadrant arcs hug the bezel (CPU, RAM, Disk, Temp). Click the dial to spring-shrink the cat down to 6 o'clock and brighten the stats.</p>
+      <div class="hero-actions">
+        <button id="btn-expand" class="primary" onclick="toggleStats()">Tap Edge → Show Stats</button>
+        <button onclick="prevScenario()">← Prev</button>
+        <button onclick="nextScenario()">Next →</button>
+        <button onclick="copyPicks()">Copy Kept Picks</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="bar">
+    <h2>10 Context-Driven Animations (Logitech Options-style adaptive profiles)</h2>
+    <div class="tally" id="tally">Kept: <strong>10</strong> · Dropped: <strong>0</strong></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="note">
+    <strong>All data sources already exist in your HomeBot stack:</strong>
+    Frontmost app &amp; idle time (<code>homebot-companion/signals.py</code>),
+    CPU/RAM/Disk/Thermal/Brightness (<code>stats.py</code>),
+    Claude Code hooks (<code>agents.py</code> + <code>bin/hb-claude-hook</code>),
+    build/CI hooks (<code>bin/hb-notify</code>),
+    Spotify track state (<code>signals.py</code>),
+    Cinema app plugin (<code>np</code> over TCP <code>:8345</code>),
+    and HomeBot room sensors / door / purifier / 3D printer (<code>http://127.0.0.1:8321</code>).
+    Your Keep/Drop choices persist in browser <code>localStorage</code>.
+  </div>
+</div>
+
+<script>
+// 12x10 Stepped Chonk Cat bitmasks (from chonk_cat_stencils.h)
+const F = {
+  idle_0:    { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  idle_1:    { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x002,0,0,0,0,0,0,0,0,0] },
+  blink:     { b:[0x000,0x220,0x7f0,0x7f0,0xffc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  run_0:     { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffe,0x7fc,0x60c,0xc06,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  run_1:     { b:[0x220,0x7f0,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  run_2:     { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0x7fc,0x1b0,0x1b0,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  work_0:    { b:[0x000,0x220,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  work_1:    { b:[0x000,0x000,0x220,0x7f0,0xdbc,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x00a,0,0,0,0,0,0,0,0,0] },
+  wait_0:    { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x040,0x040,0,0,0,0,0,0,0,0] },
+  wait_1:    { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000], s:[0x040,0,0,0,0,0,0,0,0,0] },
+  done:      { b:[0x000,0x000,0x220,0x7f0,0xffc,0xffd,0x7fc,0x318,0x000,0x000], s:[0x002,0x004,0x008,0,0,0,0,0,0,0] },
+  error:     { b:[0x000,0x000,0x7fc,0xd5c,0xebc,0xffd,0x7fc,0x318,0x000,0x000], s:[0x802,0,0,0,0,0,0,0,0,0] },
+  happy_0:   { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x60c,0x000,0x000], s:[0x404,0,0,0,0,0,0,0,0,0] },
+  happy_1:   { b:[0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000,0x000], s:[0x004,0,0,0,0,0,0x800,0,0,0] },
+  worried:   { b:[0x000,0x000,0x410,0x7fc,0xdbc,0xffc,0xffd,0x7fc,0x1b0,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  sleep_0:   { b:[0x000,0x000,0x000,0x000,0x220,0x7fc,0xffe,0xffe,0x7fc,0x000], s:[0x006,0x002,0x006,0,0,0,0,0,0,0] },
+};
+
+const SCENARIOS = [
+  {
+    id: 'orbit',
+    num: 1,
+    title: 'Orbit Idle (Calm)',
+    source: 'signals.py + stats.py',
+    desc: 'Slow breathe, occasional blink, drifting coral spark pixel.',
+    accent: '#e07a5f',
+    spark: '#ffd166',
+    rim: { cpu: 0.28, ram: 0.62, disk: 0.49, temp: 0.25 },
+    label: 'All good',
+    sub: 'CPU 28% · RAM 62% · Disk 49%',
+    frame: (t) => [F.idle_0, F.idle_0, F.idle_1, F.blink, F.idle_0, F.idle_1][t % 6],
+    motion: (ms) => ({ dx: 0, dy: Math.sin(ms / 700) * 5 })
+  },
+  {
+    id: 'coding',
+    num: 2,
+    title: 'Coding / Focus',
+    source: 'Front App: Cursor · Xcode · Term',
+    desc: 'Rhythmic typing bob with double spark pixels when coding.',
+    accent: '#34d399',
+    spark: '#ffd166',
+    rim: { cpu: 0.46, ram: 0.71, disk: 0.49, temp: 0.35 },
+    label: 'Cursor active',
+    sub: 'Focus · 2 agents running',
+    frame: (t) => [F.work_0, F.work_1, F.work_0, F.work_1, F.blink][t % 5],
+    motion: (ms) => ({ dx: 0, dy: Math.abs(Math.sin(ms / 240)) * -6 })
+  },
+  {
+    id: 'waiting',
+    num: 3,
+    title: 'Claude Needs Input',
+    source: 'Hook: hb-claude-hook (waiting)',
+    desc: 'Urgent bounce + glowing amber spark. Pins until you respond.',
+    accent: '#f59e0b',
+    spark: '#fde68a',
+    rim: { cpu: 0.32, ram: 0.65, disk: 0.49, temp: 0.30 },
+    label: 'Waiting for you',
+    sub: 'homebot-bot · Check terminal',
+    frame: (t) => (t % 2 === 0 ? F.wait_0 : F.wait_1),
+    motion: (ms) => ({ dx: Math.sin(ms / 180) * 5, dy: -Math.abs(Math.sin(ms / 220)) * 12 })
+  },
+  {
+    id: 'build_run',
+    num: 4,
+    title: 'Build / Compile Sprint',
+    source: 'Hook: hb-notify build start',
+    desc: 'Energetic stride-run loop while compiling or running tests.',
+    accent: '#b79cff',
+    spark: '#e9d5ff',
+    rim: { cpu: 0.82, ram: 0.78, disk: 0.49, temp: 0.55 },
+    label: 'Building firmware',
+    sub: '68% flash · Compiling...',
+    frame: (t) => [F.run_0, F.run_1, F.run_2][t % 3],
+    motion: (ms) => ({ dx: Math.sin(ms / 380) * 14, dy: -Math.abs(Math.sin(ms / 190)) * 10 })
+  },
+  {
+    id: 'build_ok',
+    num: 5,
+    title: 'Build / Task Done',
+    source: 'Hook: hb-notify build done',
+    desc: 'Joyful hop + rising celebratory spark trail.',
+    accent: '#34d399',
+    spark: '#ffd166',
+    rim: { cpu: 0.24, ram: 0.60, disk: 0.49, temp: 0.25 },
+    label: 'Build passed!',
+    sub: 'homebot-bot · Ready to flash',
+    frame: (t) => [F.happy_0, F.happy_1, F.done, F.happy_1][t % 4],
+    motion: (ms) => ({ dx: 0, dy: -Math.abs(Math.sin(ms / 230)) * 18 })
+  },
+  {
+    id: 'build_fail',
+    num: 6,
+    title: 'Build / Agent Error',
+    source: 'Hook: hb-notify build fail',
+    desc: 'Quick horizontal shake with red alert rim + spark.',
+    accent: '#ef4444',
+    spark: '#fecaca',
+    rim: { cpu: 0.58, ram: 0.74, disk: 0.49, temp: 0.45 },
+    label: 'Build failed',
+    sub: 'Tap to inspect on Mac',
+    frame: (t) => (t % 2 === 0 ? F.error : F.worried),
+    motion: (ms) => ({ dx: Math.sin(ms / 55) * 6, dy: 0 })
+  },
+  {
+    id: 'music',
+    num: 7,
+    title: 'Music / Spotify Groove',
+    source: 'signals.py: Spotify playing',
+    desc: 'Side-to-side groove bob in sync with playback vibe.',
+    accent: '#5fd4e6',
+    spark: '#a5f3fc',
+    rim: { cpu: 0.26, ram: 0.58, disk: 0.49, temp: 0.25 },
+    label: 'Now Playing',
+    sub: 'Spotify · Lo-fi Beats',
+    frame: (t) => [F.happy_0, F.idle_0, F.happy_1, F.idle_1][t % 4],
+    motion: (ms) => ({ dx: Math.sin(ms / 260) * 11, dy: -Math.abs(Math.sin(ms / 130)) * 7 })
+  },
+  {
+    id: 'cinema',
+    num: 8,
+    title: 'Cinema / Movie Night',
+    source: 'Cinema Plugin (TCP :8345)',
+    desc: 'Dim warm amber cozy loaf watching the movie with you.',
+    accent: '#f2994a',
+    spark: '#fde68a',
+    rim: { cpu: 0.22, ram: 0.52, disk: 0.49, temp: 0.25 },
+    label: 'Movie night',
+    sub: 'Lights dimmed · Playing',
+    frame: (t) => [F.idle_0, F.blink, F.idle_1, F.idle_0][t % 4],
+    motion: (ms) => ({ dx: 0, dy: Math.sin(ms / 1100) * 3 })
+  },
+  {
+    id: 'hot',
+    num: 9,
+    title: 'Mac Running Hot',
+    source: 'stats.py: CPU ≥ 92% / Thermal',
+    desc: 'Panting jitter + crimson CPU arc when Mac mini works hard.',
+    accent: '#f97316',
+    spark: '#ef4444',
+    rim: { cpu: 0.96, ram: 0.89, disk: 0.49, temp: 0.92 },
+    label: 'Running hot',
+    sub: 'CPU 96% · Thermal high',
+    frame: (t) => (t % 3 === 0 ? F.error : F.worried),
+    motion: (ms) => ({ dx: Math.sin(ms / 75) * 3, dy: Math.abs(Math.sin(ms / 110)) * 5 })
+  },
+  {
+    id: 'homebot',
+    num: 10,
+    title: 'HomeBot / Night Pulse',
+    source: 'HomeBot :8321 · Door / Printer / 23:00',
+    desc: 'Cozy loafed sleep at night (perks up on door/3D-print events).',
+    accent: '#818cf8',
+    spark: '#c7d2fe',
+    rim: { cpu: 0.14, ram: 0.48, disk: 0.49, temp: 0.20 },
+    label: 'Quiet night',
+    sub: 'Air 18 µg/m³ · Door closed',
+    frame: () => F.sleep_0,
+    motion: (ms) => ({ dx: 0, dy: Math.sin(ms / 1200) * 4 })
+  },
+];
+
+const RIM_COLORS = { cpu: '#34d399', ram: '#60a5fa', disk: '#a78bfa', temp: '#f59e0b' };
+let votes = {};
+try { votes = JSON.parse(localStorage.getItem('hb_anim_votes') || '{}'); } catch {}
+
+let activeIdx = 0;
+let statsOpen = false;
+let blend = 0, vel = 0;
+let tick = 0;
+
+function saveVotes() {
+  try { localStorage.setItem('hb_anim_votes', JSON.stringify(votes)); } catch {}
+  updateTally();
+}
+function updateTally() {
+  let dropped = 0;
+  SCENARIOS.forEach(s => { if (votes[s.id] === 'drop') dropped++; });
+  const kept = SCENARIOS.length - dropped;
+  document.getElementById('tally').innerHTML = `Kept: <strong>${kept}</strong> · Dropped: <strong>${dropped}</strong>`;
+}
+
+function setVote(e, id, val) {
+  e.stopPropagation();
+  votes[id] = votes[id] === val ? '' : val;
+  saveVotes();
+  renderCards();
+}
+
+function selectScenario(i) {
+  activeIdx = i;
+  const s = SCENARIOS[i];
+  document.getElementById('hero-title').textContent = `${s.num} · ${s.title}`;
+  document.getElementById('hero-src').textContent = s.source;
+  document.getElementById('hero-desc').textContent = s.desc;
+  document.getElementById('hero-dot').style.background = s.accent;
+  renderCards();
+}
+function prevScenario() { selectScenario((activeIdx - 1 + SCENARIOS.length) % SCENARIOS.length); }
+function nextScenario() { selectScenario((activeIdx + 1) % SCENARIOS.length); }
+function toggleStats() {
+  statsOpen = !statsOpen;
+  document.getElementById('btn-expand').textContent = statsOpen ? 'Tap Cat → Back to Avatar' : 'Tap Edge → Show Stats';
+}
+function copyPicks() {
+  const kept = SCENARIOS.filter(s => votes[s.id] !== 'drop').map(s => `${s.num}. ${s.title} (${s.id})`);
+  const dropped = SCENARIOS.filter(s => votes[s.id] === 'drop').map(s => `${s.num}. ${s.title} (${s.id})`);
+  const txt = `Keep:\n- ${kept.join('\n- ')}${dropped.length ? `\n\nDrop:\n- ${dropped.join('\n- ')}` : ''}`;
+  navigator.clipboard?.writeText(txt);
+  alert('Copied picks to clipboard:\n\n' + txt);
+}
+
+function buildGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = SCENARIOS.map((s, i) => `
+    <div class="card" id="card-${i}" onclick="selectScenario(${i})">
+      <div class="mini-wrap"><canvas id="mc-${i}" width="466" height="466"></canvas></div>
+      <div class="card-title">${s.num} · ${s.title}</div>
+      <div class="card-src">${s.source}</div>
+      <div class="card-desc">${s.desc}</div>
+      <div class="vote">
+        <button id="vk-${i}" onclick="setVote(event,'${s.id}','keep')">Keep</button>
+        <button id="vd-${i}" onclick="setVote(event,'${s.id}','drop')">Drop</button>
+      </div>
+    </div>
+  `).join('');
+  renderCards();
+  updateTally();
+}
+function renderCards() {
+  SCENARIOS.forEach((s, i) => {
+    const el = document.getElementById('card-' + i);
+    const v = votes[s.id] || '';
+    el.classList.toggle('selected', i === activeIdx);
+    el.classList.toggle('dropped', v === 'drop');
+    document.getElementById('vk-' + i).className = v === 'keep' ? 'on-keep' : '';
+    document.getElementById('vd-' + i).className = v === 'drop' ? 'on-drop' : '';
+  });
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function arc(ctx, r, lw, a0, a1, col, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(233, 233, r, a0, a1);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawChonk(ctx, frame, cx, cy, px, bodyCol, sparkCol) {
+  const x0 = cx - 6 * px;
+  const y0 = cy - 5 * px;
+  const gap = Math.max(1, px * 0.08);
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 12; c++) {
+      const bit = 1 << (11 - c);
+      if (frame.b[r] & bit) {
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(x0 + c * px, y0 + r * px, px - gap, px - gap);
+      } else if (frame.s[r] & bit) {
+        ctx.fillStyle = sparkCol;
+        ctx.fillRect(x0 + c * px, y0 + r * px, px - gap, px - gap);
+      }
+    }
+  }
+}
+
+function drawDial(ctx, s, t, ms, isMini) {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 466, 466);
+
+  const rimAlpha = lerp(0.28, 1.0, t);
+  const segs = [
+    { v: s.rim.cpu,  c: s.id === 'hot' ? '#ef4444' : RIM_COLORS.cpu,  a0: -Math.PI/2 + 0.12 },
+    { v: s.rim.ram,  c: RIM_COLORS.ram,  a0: 0 + 0.12 },
+    { v: s.rim.disk, c: RIM_COLORS.disk, a0: Math.PI/2 + 0.12 },
+    { v: s.rim.temp, c: RIM_COLORS.temp, a0: Math.PI + 0.12 },
+  ];
+  const span = Math.PI/2 - 0.24;
+  segs.forEach(sg => {
+    arc(ctx, 214, lerp(isMini ? 9 : 6, 12, t), sg.a0, sg.a0 + span, '#22242c', lerp(0.35, 0.9, t));
+    arc(ctx, 214, lerp(isMini ? 9 : 6, 12, t), sg.a0, sg.a0 + span * sg.v, sg.c, rimAlpha);
+  });
+
+  if (!isMini && t > 0.08) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (t - 0.08) * 1.4);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = s.id === 'hot' ? '#ef4444' : RIM_COLORS.cpu;
+    ctx.font = '700 84px -apple-system, Inter, sans-serif';
+    ctx.fillText(Math.round(s.rim.cpu * 100) + '%', 233, 232);
+    ctx.fillStyle = '#9c9690';
+    ctx.font = '500 21px -apple-system, Inter, sans-serif';
+    ctx.fillText(s.sub, 233, 276);
+    ctx.fillStyle = s.accent;
+    ctx.font = '600 20px -apple-system, Inter, sans-serif';
+    ctx.fillText(s.label, 233, 148);
+    ctx.restore();
+  }
+
+  const m = s.motion(ms);
+  const scaleMotion = lerp(1, 0.28, t);
+  const px = lerp(24, 5.2, t);
+  const cx = 233 + m.dx * scaleMotion;
+  const cy = lerp(228, 396, t) + m.dy * scaleMotion;
+  drawChonk(ctx, s.frame(tick), cx, cy, px, s.accent, s.spark);
+}
+
+setInterval(() => { tick++; }, 320);
+buildGrid();
+selectScenario(0);
+
+const heroCtx = document.getElementById('hero').getContext('2d');
+const miniCtxs = SCENARIOS.map((_, i) => document.getElementById('mc-' + i).getContext('2d'));
+
+function loop(ms) {
+  const target = statsOpen ? 1 : 0;
+  vel = (vel + (target - blend) * 0.085) * 0.72;
+  blend += vel;
+  if (Math.abs(target - blend) < 0.001 && Math.abs(vel) < 0.001) { blend = target; vel = 0; }
+  const t = Math.max(0, Math.min(1, blend));
+
+  drawDial(heroCtx, SCENARIOS[activeIdx], t, ms, false);
+  for (let i = 0; i < SCENARIOS.length; i++) {
+    drawDial(miniCtxs[i], SCENARIOS[i], 0, ms + i * 190, true);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

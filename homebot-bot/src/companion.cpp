@@ -64,7 +64,7 @@ static void handle(const char *line) {
     copy(state, sizeof state, doc["state"]);
     UI_CALL(movie_on_tick(pos, state));
   } else if (!strcmp(t, "sys")) {
-    MacStats m{doc["cpu"] | -1, doc["ram"] | -1, doc["disk"] | -1, doc["therm"] | -1};
+    MacStats m{doc["cpu"] | -1, doc["ram"] | -1, doc["disk"] | -1, doc["therm"] | -1, doc["bright"] | -1};
     UI_CALL(ui_on_sys(m));
   } else if (!strcmp(t, "context")) {
     ContextState ctx{};
@@ -80,6 +80,7 @@ static void handle(const char *line) {
     AgentsState ag{};
     ag.usage_pct = doc["usage"]["pct"] | -1;
     ag.resets_in_min = doc["usage"]["resets_in_min"] | -1;
+    ag.gemini_usage_pct = doc["gemini_usage"]["pct"] | -1;
     JsonArrayConst arr = doc["sessions"].as<JsonArrayConst>();
     int n = 0;
     for (JsonObjectConst o : arr) {
@@ -87,6 +88,7 @@ static void handle(const char *line) {
       AgentInfo &a = ag.sessions[n++];
       copy(a.id, sizeof a.id, o["id"]);
       copy(a.repo, sizeof a.repo, o["repo"]);
+      copy(a.provider, sizeof a.provider, o["provider"]);
       copy(a.task, sizeof a.task, o["task"]);
       copy(a.step, sizeof a.step, o["step"]);
       const char *st = o["state"] | "working";

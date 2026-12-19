@@ -2,6 +2,7 @@
 import ctypes
 import ctypes.util
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -23,6 +24,68 @@ class SysStats:
         self._therm = self._thermal_reader()
         self._ram_total_gb = self._read_ram_total_gb()
         self._last_net = None  # (monotonic_ts, ibytes, obytes)
+        self._display_id = self._read_main_display_id()
+
+    @staticmethod
+    def _read_main_display_id():
+        try:
+            cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            cg.CGMainDisplayID.restype = ctypes.c_uint32
+            return int(cg.CGMainDisplayID())
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _parse_monitor_control_brightness(prefs, display_id=None):
+        """Return effective 0..100 brightness from MonitorControl prefs dict, or None."""
+        if not isinstance(prefs, dict):
+            return None
+        suffix = f"@{display_id})" if display_id is not None else None
+        hw_val = None
+        sw_val = None
+        for k, v in prefs.items():
+            if not isinstance(k, str) or not isinstance(v, (int, float)):
+                continue
+            if suffix and not k.endswith(suffix):
+                continue
+            if k.startswith("value16("):
+                hw_val = float(v)
+            elif k.startswith("SwBrightness("):
+                sw_val = float(v)
+        if hw_val is None and sw_val is None:
+            return None
+        eff = (1.0 if hw_val is None else hw_val) * (1.0 if sw_val is None else sw_val)
+        return int(max(0, min(100, round(eff * 100))))
+
+    def _sample_brightness(self):
+        """Read main monitor brightness (0..100) via MonitorControl prefs or DisplayServices."""
+        did = self._display_id or self._read_main_display_id()
+        if did:
+            self._display_id = did
+        try:
+            raw = subprocess.run(
+                ["defaults", "export", "app.monitorcontrol.MonitorControl", "-"],
+                capture_output=True,
+                timeout=3,
+            ).stdout
+            if raw:
+                prefs = plistlib.loads(raw)
+                pct = self._parse_monitor_control_brightness(prefs, did)
+                if pct is None:
+                    pct = self._parse_monitor_control_brightness(prefs, None)
+                if pct is not None:
+                    return pct
+        except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
+            pass
+        if did:
+            try:
+                ds = ctypes.CDLL("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices")
+                b = ctypes.c_float(-1.0)
+                if ds.DisplayServicesGetBrightness(ctypes.c_uint32(did), ctypes.byref(b)) == 0 and 0.0 <= b.value <= 1.0:
+                    return int(round(b.value * 100))
+            except Exception:  # noqa: BLE001
+                pass
+        return None
 
     @staticmethod
     def _thermal_reader():
@@ -146,4 +209,7 @@ class SysStats:
         down, up = self._sample_net()
         out["net_down"] = down
         out["net_up"] = up
+        bright = self._sample_brightness()
+        if bright is not None:
+            out["bright"] = bright
         return out

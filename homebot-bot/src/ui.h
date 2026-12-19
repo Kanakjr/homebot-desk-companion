@@ -23,8 +23,8 @@ void ui_on_event(const PopinEvent &ev);
 // True while the screen is on (the network task only polls then). Lock-free.
 bool ui_is_awake();
 
-// Screens: 0 = Home (Pumpkin), then the overlays.
-enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_SCREEN_COUNT };
+// Screens: 0 = legacy Home, overlays include Lights/Room, Music, Mac (Avatar-First default), Clock/ActionWheel, Crew.
+enum UiScreen { UI_HOME, UI_LIGHTS, UI_MUSIC, UI_MAC, UI_CLOCK, UI_CREW, UI_SCREEN_COUNT };
 
 // Benchmark / simulator helpers (lock held by caller).
 void ui_bench_goto(int screen);      // animated, like a swipe

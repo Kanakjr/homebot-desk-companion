@@ -21,8 +21,10 @@
 //  - Commands send explicit target states (on/off, brightness), never toggles.
 //  - True black, Inter text, one accent per screen.
 #include "ui.h"
+#include "companion.h"
 #include "ctx_types.h"
 #include "chonk_popin.h"
+#include "pixel_ui.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -91,7 +93,14 @@
 #define NIGHT_START 23
 #define NIGHT_END 6
 #define NIGHT_DIM_MS 60000        // at night, dim after this long without a touch
-#define NIGHT_LEVEL 50
+#define NIGHT_LEVEL 36
+#define DEFAULT_BRIGHT 96         // comfortable AMOLED default before companion sync (~38%)
+#define SYNC_MIN_BRIGHT 20        // floor when monitor brightness is 0%
+#define SYNC_MAX_BRIGHT 185       // ceiling when monitor brightness is 100%
+#define HERO_SHOW_MS 10000        // stats-up view auto-returns to avatar-first after 10 s idle
+#define HERO_PERIOD_MS 45000      // unused in avatar-first mode (kept for compat)
+#define HERO_SCALE_MIN 5
+#define HERO_SCALE_MAX 20
 #define MAC_HOT_CPU 92            // % CPU, held for MAC_HOT_SAMPLES samples (5 s apart)
 #define MAC_HOT_SAMPLES 3
 
@@ -565,14 +574,24 @@ static void dial_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   const lv_point_t c = {(lv_coord_t)(d.obj->coords.x1 + CX), (lv_coord_t)(d.obj->coords.y1 + CY)};
   const lv_opa_t opa = lv_obj_get_style_opa_recursive(d.obj, LV_PART_MAIN);
-  fast_ring_draw(ctx, c, DIAL_R, DIAL_W, DIAL_A0, DIAL_A0 + DIAL_SPAN, C_TRACK, opa, true);
+  // Pixel-Block LED volume/progress ring matching all UI v2 screens
+  pixel_arc_draw(ctx, c, DIAL_R - 4, 11, DIAL_A0, DIAL_A0 + DIAL_SPAN, lv_color_hex(0x22242c), opa);
   const lv_color_t col = d.lit ? d.accent : C_DIM;
   const float a = dial_angle(d.value);
-  if (d.value > 0) fast_ring_draw(ctx, c, DIAL_R, DIAL_W, DIAL_A0, (int32_t)lroundf(a), col, opa, true);
-  const float mid = DIAL_R - DIAL_W / 2.0f, k = 0.0174533f;
-  const float kx = c.x + mid * cosf(a * k), ky = c.y + mid * sinf(a * k);
-  fast_ring_disc(ctx, kx, ky, KNOB_R, C_TEXT, opa);
-  fast_ring_disc(ctx, kx, ky, 5, col, opa);
+  if (d.value > 0) pixel_arc_draw(ctx, c, DIAL_R - 4, 11, DIAL_A0, (int16_t)lroundf(a), col, opa);
+  const float mid = DIAL_R - 4, k = 0.0174533f;
+  const int16_t kx = (int16_t)lroundf(c.x + mid * cosf(a * k));
+  const int16_t ky = (int16_t)lroundf(c.y + mid * sinf(a * k));
+  lv_draw_rect_dsc_t rd;
+  lv_draw_rect_dsc_init(&rd);
+  rd.bg_opa = opa;
+  rd.bg_color = C_TEXT;
+  rd.radius = 0;
+  lv_area_t outer = {(lv_coord_t)(kx - 10), (lv_coord_t)(ky - 10), (lv_coord_t)(kx + 10), (lv_coord_t)(ky + 10)};
+  lv_draw_rect(ctx, &rd, &outer);
+  rd.bg_color = col;
+  lv_area_t inner = {(lv_coord_t)(kx - 5), (lv_coord_t)(ky - 5), (lv_coord_t)(kx + 5), (lv_coord_t)(ky + 5)};
+  lv_draw_rect(ctx, &rd, &inner);
 }
 
 // A drag only starts on the ring near the knob, so a swipe from the bezel (or brushing the
@@ -917,40 +936,71 @@ static int mac_value(int i) {
   }
 }
 
+#include "avatar_profiles.h"
+#include "pixel_ui.h"
+
+static bool mac_stats_open = false;
+static uint8_t mac_rim_t = 0;  // 0 = avatar-first (dim thin pixel rim), 100 = stats-up (bright pixel rim)
+static lv_obj_t *mac_crosshair, *mac_q_val[4], *mac_q_lbl[4];
+
+static void mac_crosshair_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  const int16_t cx = (a.x1 + a.x2) / 2;
+  const int16_t cy = (a.y1 + a.y2) / 2;
+  // Dashed pixel crosshair matching Open-Air Crosshair (Variation A, Pixel theme)
+  pixel_vline_draw(ctx, cx - 2, cy - 122, cy + 102, 4, 6, 14, lv_color_hex(0x3a3a44), LV_OPA_COVER);
+  pixel_hline_draw(ctx, cx - 142, cx + 142, cy - 12, 6, 4, 14, lv_color_hex(0x3a3a44), LV_OPA_COVER);
+}
+
 static void mac_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   lv_obj_t *o = lv_event_get_target(e);
   const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  const lv_opa_t opa = lv_obj_get_style_opa_recursive(o, LV_PART_MAIN);
+  const lv_opa_t base_opa = lv_obj_get_style_opa_recursive(o, LV_PART_MAIN);
+  const int16_t block_sz = (int16_t)(7 + (4 * mac_rim_t) / 100);
+  const lv_opa_t trk_opa = (lv_opa_t)((base_opa * (70 + (140 * mac_rim_t) / 100)) / 255);
+  const lv_opa_t val_opa = (lv_opa_t)((base_opa * (78 + (177 * mac_rim_t) / 100)) / 255);
+  // 4 segmented Pixel-Block LED quadrant arcs hugging bezel (r = 214): CPU, RAM, Disk, Temp
+  static const int16_t A0[MAC_N] = {277, 7, 97, 187};
+  static const int16_t SPAN = 76;
+  const lv_color_t seg_col[MAC_N] = {
+      mac_hot() ? C_RED : lv_color_hex(0x34d399),
+      lv_color_hex(0x60a5fa),
+      lv_color_hex(0xa78bfa),
+      lv_color_hex(0xf59e0b)};
   for (int i = 0; i < MAC_N; i++) {
-    fast_ring_draw(ctx, c, MAC[i].r, MAC_W, 0, 360, lv_color_mix(MAC[i].col, C_BG, 40), opa, false);
-    const int v = mac_value(i);
-    if (v > 0) fast_ring_draw(ctx, c, MAC[i].r, MAC_W, 270, 270 + LV_MAX(4, 360 * v / 100), MAC[i].col, opa, true);
+    pixel_arc_draw(ctx, c, 214, block_sz, A0[i], A0[i] + SPAN, lv_color_hex(0x22242c), trk_opa);
+    const int v = LV_CLAMP(0, mac_value(i), 100);
+    if (v > 0) {
+      int sweep = LV_MAX(8, (SPAN * v) / 100);
+      pixel_arc_draw(ctx, c, 214, block_sz, A0[i], A0[i] + sweep, seg_col[i], val_opa);
+    }
   }
 }
 
 static void render_mac() {
-  for (int i = 0; i < MAC_N; i++) {
-    const int v = mac_value(i);
-    if (i == 3) lv_label_set_text_fmt(mac_tag[i], "Temp %s", s_mac.therm < 0 ? "--" : THERM_WORD[LV_MIN(s_mac.therm, 3)]);
-    else if (v < 0) lv_label_set_text_fmt(mac_tag[i], "%s --", MAC[i].name);
-    else lv_label_set_text_fmt(mac_tag[i], "%s %d%%", MAC[i].name, v);
+  for (int i = 0; i < MAC_N; i++) lv_obj_add_flag(mac_tag[i], LV_OBJ_FLAG_HIDDEN);
+  char buf[16];
+  // 4 Open-Air Crosshair values: [0]=TEMP, [1]=CPU, [2]=DISK, [3]=RAM
+  if (mac_q_val[0]) {
+    lv_label_set_text(mac_q_val[0], s_mac.therm < 0 ? "--" : THERM_WORD[LV_MIN(s_mac.therm, 3)]);
   }
-  if (!mac_known()) {
-    lv_label_set_text(mac_verdict, "Waiting for the Mac");
-    lv_obj_set_style_text_color(mac_verdict, C_MUTED, 0);
-  } else {
-    const char *v = "All good";
-    lv_color_t c = C_GREEN;
-    if (mac_hot()) v = "Running hot", c = C_RED;
-    else if (s_mac.disk >= 95) v = "Disk nearly full", c = C_AMBER;
-    else if (s_mac.ram >= 90) v = "Memory is tight", c = C_AMBER;
-    lv_label_set_text(mac_verdict, v);
-    lv_obj_set_style_text_color(mac_verdict, c, 0);
+  if (mac_q_val[1]) {
+    if (s_mac.cpu < 0) lv_label_set_text(mac_q_val[1], "--");
+    else { snprintf(buf, sizeof buf, "%d%%", s_mac.cpu); lv_label_set_text(mac_q_val[1], buf); }
+    lv_obj_set_style_text_color(mac_q_val[1], mac_hot() ? C_RED : lv_color_hex(0x34d399), 0);
   }
-  if (mac_focus == 3) bignum_word(mac_num, s_mac.therm < 0 ? "--" : THERM_WORD[LV_MIN(s_mac.therm, 3)], MAC[3].col);
-  else bignum_set(mac_num, mac_value(mac_focus), "%", MAC[mac_focus].col);
-  lv_label_set_text(mac_detail, MAC[mac_focus].detail);
+  if (mac_q_val[2]) {
+    if (s_mac.disk < 0) lv_label_set_text(mac_q_val[2], "--");
+    else { snprintf(buf, sizeof buf, "%d%%", s_mac.disk); lv_label_set_text(mac_q_val[2], buf); }
+  }
+  if (mac_q_val[3]) {
+    if (s_mac.ram < 0) lv_label_set_text(mac_q_val[3], "--");
+    else { snprintf(buf, sizeof buf, "%d%%", s_mac.ram); lv_label_set_text(mac_q_val[3], buf); }
+  }
   lv_obj_invalidate(mac_rings);
 }
 
@@ -959,22 +1009,243 @@ static void mac_centre_cb(lv_event_t *) {
   render_mac();
 }
 
+static ContextState s_ctx{};
+static AgentsState s_agents{};
+static uint8_t s_bright_level = 0;  // forces first apply on boot
+static void run_scene(int i);
+static lv_obj_t *cr_canvas, *cr_row[3], *cr_cat[3], *act_cat;
+static uint8_t cr_step_tick = 0, act_tick = 0;
+
+static uint8_t target_brightness(uint32_t idle) {
+#if HB_ALWAYS_ON
+  uint8_t base = s_mac.bright >= 0
+      ? (uint8_t)(SYNC_MIN_BRIGHT + (LV_CLAMP(0, s_mac.bright, 100) * (SYNC_MAX_BRIGHT - SYNC_MIN_BRIGHT)) / 100)
+      : (uint8_t)DEFAULT_BRIGHT;
+  if (night_now() && idle > NIGHT_DIM_MS && !movie_active() && s_screen == UI_MAC) {
+    return LV_MIN(base, (uint8_t)NIGHT_LEVEL);
+  }
+  return base;
+#else
+  const bool on_home = s_screen == UI_HOME;
+  const uint32_t dim_ms = on_home ? HB_FACE_DIM_MS : HB_SCREEN_DIM_MS;
+  const uint32_t off_ms = on_home ? HB_FACE_OFF_MS : HB_SCREEN_OFF_MS;
+  if (s_face_down_off || idle > off_ms) return 0;
+  if (idle > dim_ms) return 32;
+  return s_mac.bright >= 0
+      ? (uint8_t)(SYNC_MIN_BRIGHT + (LV_CLAMP(0, s_mac.bright, 100) * (SYNC_MAX_BRIGHT - SYNC_MIN_BRIGHT)) / 100)
+      : (uint8_t)DEFAULT_BRIGHT;
+#endif
+}
+
+static void update_face();
+
+static void apply_brightness(uint8_t want) {
+  if (want == s_bright_level) return;
+  const bool was_awake = s_bright_level > 0;
+  board_set_brightness(want);
+  s_bright_level = want;
+  s_awake = want > 0;
+  if (!s_awake) face_on_sleep();
+  else face_on_dim(want <= NIGHT_LEVEL);
+  update_face();
+  if (s_awake && !was_awake) {
+    face_on_wake();
+    lv_indev_t *indev = lv_indev_get_next(nullptr);
+    if (indev && lv_indev_get_obj_act()) lv_indev_wait_release(indev);
+    hb_refresh();
+  }
+}
+
 #include "chonk_cat_stencils.h"
-static lv_obj_t *mac_chonk;
+static lv_obj_t *mac_chonk, *mac_agent_dots[4];
+static lv_obj_t *hero_wrap, *hero_cat, *hero_label, *hero_sub;
 static uint8_t mac_chonk_step;
+static uint8_t hero_step;
+static int16_t hero_px = HERO_SCALE_MIN;
+static bool hero_open = false;
+static bool hero_closing = false;
+static uint32_t hero_last_ms = 0;
+static lv_timer_t *hero_hide_timer = nullptr;
+
+static const AvatarProfile *active_profile() {
+  return avatar_profile_pick(s_ctx, s_agents, s_mac, mac_hot(), movie_active(), night_now(),
+                             s_event[0] ? s_event : nullptr);
+}
+
+static uint32_t chonk_accent_hex() {
+  return active_profile()->accent_hex;
+}
+
+static void refresh_agent_dots() {
+  static const uint32_t ST_COL[] = {0x34d399, 0xf59e0b, 0x60a5fa, 0xef4444};
+  for (int i = 0; i < 4; i++) {
+    if (!mac_agent_dots[i]) continue;
+    if (i < s_agents.count) {
+      lv_color_t c = lv_color_hex(ST_COL[LV_MIN((int)s_agents.sessions[i].state, 3)]);
+      lv_obj_set_style_bg_color(mac_agent_dots[i], c, 0);
+      lv_obj_clear_flag(mac_agent_dots[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(mac_agent_dots[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+
+static void hero_update_text() {
+  if (!hero_sub) return;
+  const AvatarProfile *p = active_profile();
+  char buf[64];
+  avatar_profile_caption(p, s_ctx, s_agents, s_mac, mac_hot(), movie_active(),
+                         "", night_now(), s_view.pm25, s_event[0] ? s_event : nullptr,
+                         buf, sizeof buf);
+  if (hero_label) lv_label_set_text(hero_label, "");
+  lv_label_set_text(hero_sub, buf);
+  lv_obj_set_style_text_color(hero_sub, lv_color_hex(0xd6d0ca), 0);
+}
+
+static void hero_scale_exec_cb(void *, int32_t v) {
+  // v in 0..100: 0 = Avatar-First (big centered cat, dim thin rim), 100 = Stats-Up (small cat, bright thick rim)
+  mac_rim_t = (uint8_t)LV_CLAMP(0, v, 100);
+  hero_px = (int16_t)(HERO_SCALE_MAX - ((HERO_SCALE_MAX - HERO_SCALE_MIN) * mac_rim_t) / 100);
+  if (hero_cat) lv_obj_invalidate(hero_cat);
+  if (mac_rings) lv_obj_invalidate(mac_rings);
+}
+
+static void hero_close_ready_cb(lv_anim_t *) {
+  if (hero_closing && hero_wrap) {
+    lv_obj_clear_flag(hero_wrap, LV_OBJ_FLAG_HIDDEN);
+    if (mac_chonk) lv_obj_add_flag(mac_chonk, LV_OBJ_FLAG_HIDDEN);
+    hero_open = true;
+    hero_closing = false;
+    mac_stats_open = false;
+    mac_rim_t = 0;
+    hero_px = HERO_SCALE_MAX;
+    if (hero_sub) lv_obj_clear_flag(hero_sub, LV_OBJ_FLAG_HIDDEN);
+    hero_update_text();
+    lv_obj_invalidate(mac_rings);
+    lv_obj_invalidate(hero_cat);
+  }
+}
+
+static void hero_show_stats();
+
+static void hero_close() {
+  // Return to Avatar-First (default): grow cat back up, dim thin rim
+  if (!hero_wrap) return;
+  mac_stats_open = false;
+  hero_closing = true;
+  if (hero_hide_timer) {
+    lv_timer_del(hero_hide_timer);
+    hero_hide_timer = nullptr;
+  }
+  lv_obj_clear_flag(hero_wrap, LV_OBJ_FLAG_HIDDEN);
+  if (hero_sub) lv_obj_clear_flag(hero_sub, LV_OBJ_FLAG_HIDDEN);
+  hero_update_text();
+
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, hero_cat);
+  lv_anim_set_values(&a, mac_rim_t, 0);
+  lv_anim_set_time(&a, 240);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_set_exec_cb(&a, hero_scale_exec_cb);
+  lv_anim_set_ready_cb(&a, hero_close_ready_cb);
+  lv_anim_start(&a);
+}
+
+static void hero_hide_timer_cb(lv_timer_t *) {
+  hero_hide_timer = nullptr;
+  hero_close();
+}
+
+static void hero_stats_ready_cb(lv_anim_t *) {
+  if (mac_stats_open && hero_wrap) {
+    lv_obj_add_flag(hero_wrap, LV_OBJ_FLAG_HIDDEN);
+    hero_open = false;
+    mac_rim_t = 100;
+    render_mac();
+  }
+}
+
+static void hero_show_stats() {
+  // Shrink cat down to 6 o'clock, brighten segmented rim, show stats in center
+  if (!hero_wrap) return;
+  mac_stats_open = true;
+  hero_closing = false;
+  hero_open = false;
+  if (hero_sub) lv_obj_add_flag(hero_sub, LV_OBJ_FLAG_HIDDEN);
+  if (mac_chonk) lv_obj_clear_flag(mac_chonk, LV_OBJ_FLAG_HIDDEN);
+
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, hero_cat);
+  lv_anim_set_values(&a, mac_rim_t, 100);
+  lv_anim_set_time(&a, 240);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_set_exec_cb(&a, hero_scale_exec_cb);
+  lv_anim_set_ready_cb(&a, hero_stats_ready_cb);
+  lv_anim_start(&a);
+
+  if (hero_hide_timer) lv_timer_del(hero_hide_timer);
+  hero_hide_timer = lv_timer_create(hero_hide_timer_cb, HERO_SHOW_MS, nullptr);
+  lv_timer_set_repeat_count(hero_hide_timer, 1);
+}
+
+static void hero_show() {
+  hero_close();
+}
+
+static void hero_cat_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  const AvatarProfile *p = active_profile();
+  ChonkFrameId fid = p->frames[hero_step % p->frame_count];
+  int16_t dx = p->bob_amp_x ? (int16_t)((hero_step & 1) ? p->bob_amp_x : -p->bob_amp_x) : 0;
+  int16_t dy = p->bob_amp_y ? (int16_t)((hero_step & 1) ? p->bob_amp_y : 0) : 0;
+  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2 + dx, (a.y1 + a.y2) / 2 + dy,
+                      (uint8_t)LV_CLAMP(HERO_SCALE_MIN, hero_px, HERO_SCALE_MAX),
+                      lv_color_hex(p->accent_hex), lv_color_hex(p->spark_hex), false);
+}
+
+static void hero_tap_cb(lv_event_t *) {
+  // Tap anywhere on Avatar-First -> shrink cat & brighten segmented rim stats
+  hero_show_stats();
+}
+
+static void mac_chonk_tap_cb(lv_event_t *) {
+  // Tap small cat in Stats mode -> smoothly return to Avatar-First
+  hero_close();
+}
 
 static void mac_chonk_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   lv_obj_t *o = lv_event_get_target(e);
   lv_area_t a;
   lv_obj_get_coords(o, &a);
-  static const ChonkFrameId SEQ[] = {CHONK_IDLE_0, CHONK_IDLE_1, CHONK_RUN_0, CHONK_RUN_1, CHONK_RUN_2, CHONK_BLINK};
-  ChonkFrameId fid = mac_hot() ? CHONK_WORRIED : SEQ[mac_chonk_step % 6];
-  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 4, lv_color_hex(0xe07a5f), lv_color_hex(0xffd166), false);
+  const AvatarProfile *p = active_profile();
+  ChonkFrameId fid = p->frames[mac_chonk_step % p->frame_count];
+  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 5,
+                      lv_color_hex(p->accent_hex), lv_color_hex(p->spark_hex), false);
 }
 
 static void mac_chonk_tick_cb(lv_timer_t *) {
+  if (s_screen == UI_CREW && cr_canvas) {
+    cr_step_tick++;
+    for (int i = 0; i < 3; i++) if (cr_cat[i] && !lv_obj_has_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(cr_cat[i]);
+    return;
+  }
+  if (s_screen == UI_CLOCK && act_cat) {
+    act_tick++;
+    lv_obj_invalidate(act_cat);
+    return;
+  }
   if (s_screen != UI_MAC || !s_awake || chonk_popin_visible()) return;
+  if (!mac_stats_open && hero_open) {
+    hero_step++;
+    if (hero_cat) lv_obj_invalidate(hero_cat);
+    return;
+  }
   mac_chonk_step++;
   if (mac_chonk) lv_obj_invalidate(mac_chonk);
 }
@@ -991,7 +1262,7 @@ static void build_mac(lv_obj_t *t) {
     lv_obj_set_style_radius(mac_tag[i], 10, 0);
     lv_obj_set_style_pad_hor(mac_tag[i], 8, 0);
     lv_obj_set_style_pad_ver(mac_tag[i], 1, 0);
-    lv_obj_align(mac_tag[i], LV_ALIGN_CENTER, 0, -(MAC[i].r - MAC_W / 2));
+    lv_obj_add_flag(mac_tag[i], LV_OBJ_FLAG_HIDDEN);
   }
   lv_obj_t *centre = mk_blank(t);
   lv_obj_set_size(centre, 200, 200);
@@ -1000,21 +1271,79 @@ static void build_mac(lv_obj_t *t) {
   lv_obj_add_flag(centre, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(centre, mac_centre_cb, LV_EVENT_CLICKED, nullptr);
   mac_verdict = mk_label(t, "", F_S, C_GREEN);
-  lv_obj_align(mac_verdict, LV_ALIGN_CENTER, 0, -56);
+  lv_obj_add_flag(mac_verdict, LV_OBJ_FLAG_HIDDEN);
   mac_num = mk_bignum(t, C_CPU, 6);
-  lv_obj_set_style_text_font(mac_num.unit, F_L, 0);
+  lv_obj_add_flag(mac_num.row, LV_OBJ_FLAG_HIDDEN);
   mac_detail = mk_label(t, "", F_S, C_MUTED);
-  lv_obj_set_style_text_font(mac_detail, F_S, 0);
-  lv_obj_align(mac_detail, LV_ALIGN_CENTER, 0, 62);
-  lv_obj_set_width(mac_detail, 190);
-  lv_obj_set_style_text_align(mac_detail, LV_TEXT_ALIGN_CENTER, 0);
-  lv_label_set_long_mode(mac_detail, LV_LABEL_LONG_WRAP);
+  lv_obj_add_flag(mac_detail, LV_OBJ_FLAG_HIDDEN);
+
+  // Open-Air Crosshair Stats-Up (Variation A, Pixel theme)
+  mac_crosshair = mk_blank(t);
+  lv_obj_set_size(mac_crosshair, SCR, SCR);
+  lv_obj_clear_flag(mac_crosshair, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(mac_crosshair, mac_crosshair_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  static const int16_t QX[4] = {-71, 71, -71, 71};
+  static const int16_t QY[4] = {-65, -65, 43, 43};
+  static const char *const QL[4] = {"TEMP", "CPU", "DISK", "RAM"};
+  static const uint32_t QC[4] = {0xf59e0b, 0x34d399, 0xa78bfa, 0x60a5fa};
+  for (int i = 0; i < 4; i++) {
+    mac_q_val[i] = mk_label(mac_crosshair, "--", F_XL, lv_color_hex(QC[i]));
+    lv_obj_align(mac_q_val[i], LV_ALIGN_CENTER, QX[i], QY[i] - 8);
+    mac_q_lbl[i] = mk_label(mac_crosshair, QL[i], F_S, lv_color_hex(0x7e7974));
+    lv_obj_align(mac_q_lbl[i], LV_ALIGN_CENTER, QX[i], QY[i] + 24);
+  }
+
+  // Orbit agent status dots flanking the small Stepped Chonk Cat
+  static const int16_t DOT_X[4] = {-56, -42, 42, 56};
+  for (int i = 0; i < 4; i++) {
+    mac_agent_dots[i] = mk_blank(t);
+    lv_obj_set_size(mac_agent_dots[i], 8, 8);
+    lv_obj_set_style_radius(mac_agent_dots[i], LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(mac_agent_dots[i], LV_OPA_COVER, 0);
+    lv_obj_align(mac_agent_dots[i], LV_ALIGN_BOTTOM_MID, DOT_X[i], -46);
+    lv_obj_add_flag(mac_agent_dots[i], LV_OBJ_FLAG_HIDDEN);
+  }
+
   mac_chonk = mk_blank(t);
-  lv_obj_set_size(mac_chonk, 56, 48);
+  lv_obj_set_size(mac_chonk, 84, 68);
   lv_obj_align(mac_chonk, LV_ALIGN_BOTTOM_MID, 0, -24);
-  lv_obj_clear_flag(mac_chonk, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(mac_chonk, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_event_cb(mac_chonk, mac_chonk_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-  lv_timer_create(mac_chonk_tick_cb, 350, nullptr);
+  lv_obj_add_event_cb(mac_chonk, mac_chonk_tap_cb, LV_EVENT_CLICKED, nullptr);
+
+  // Avatar-First DEFAULT layer: transparent center so the dim Segmented Thin Rim stays visible!
+  hero_wrap = mk_blank(t);
+  lv_obj_set_size(hero_wrap, 390, 390);
+  lv_obj_center(hero_wrap);
+  lv_obj_set_style_radius(hero_wrap, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(hero_wrap, C_BG, 0);
+  lv_obj_set_style_bg_opa(hero_wrap, LV_OPA_COVER, 0);
+  lv_obj_add_flag(hero_wrap, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hero_wrap, hero_tap_cb, LV_EVENT_CLICKED, nullptr);
+
+  hero_cat = mk_blank(hero_wrap);
+  lv_obj_set_size(hero_cat, 280, 236);
+  lv_obj_align(hero_cat, LV_ALIGN_CENTER, 0, -20);
+  lv_obj_clear_flag(hero_cat, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hero_cat, hero_cat_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+
+  hero_label = mk_label(hero_wrap, "", F_S, C_MUTED);
+  lv_obj_add_flag(hero_label, LV_OBJ_FLAG_HIDDEN);
+
+  // Smart context caption right below the big avatar
+  hero_sub = mk_label(hero_wrap, "All good", F_S, lv_color_hex(0xd6d0ca));
+  lv_obj_set_width(hero_sub, 270);
+  lv_obj_set_style_text_align(hero_sub, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(hero_sub, LV_LABEL_LONG_DOT);
+  lv_obj_align(hero_sub, LV_ALIGN_CENTER, 0, 118);
+
+  hero_open = true;
+  mac_stats_open = false;
+  mac_rim_t = 0;
+  hero_px = HERO_SCALE_MAX;
+  hero_last_ms = lv_tick_get();
+  hero_update_text();
+  lv_timer_create(mac_chonk_tick_cb, 300, nullptr);
 }
 
 // ======================================================================
@@ -1162,12 +1491,304 @@ static void ov_closed_cb(lv_anim_t *a) {
   ov_anim_cb(o, 255);
 }
 
+// ======================================================================
+// Room (SWIPE <-): Variation A - Pixel Radial Quadrant Arcs
+// ======================================================================
+
+static lv_obj_t *rm_canvas, *rm_temp, *rm_sub, *rm_mode;
+static uint8_t rm_active = 1;  // 0=WORK, 1=MOVIE, 2=SLEEP, 3=AIR
+
+static void rm_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
+  static const int16_t A0[4] = {235, 325, 55, 145};  // 12=270, 3=0, 6=90, 9=180
+  static const uint32_t COL[4] = {0xf59e0b, 0xf2994a, 0x818cf8, 0x5fd4e6};
+  for (int i = 0; i < 4; i++) {
+    bool on = (i == rm_active);
+    pixel_arc_draw(ctx, c, 206, on ? 15 : 9, A0[i], A0[i] + 70, lv_color_hex(COL[i]), on ? LV_OPA_COVER : 75);
+  }
+}
+
+static void render_room_pixel() {
+  if (!rm_temp) return;
+  char buf[40];
+  if (!isnan(s_view.temperature)) {
+    snprintf(buf, sizeof buf, "%.0f\xC2\xB0", s_view.temperature);
+    lv_label_set_text(rm_temp, buf);
+  } else {
+    lv_label_set_text(rm_temp, "--\xC2\xB0");
+  }
+  if (s_view.pm25 >= 0 && !isnan(s_view.humidity)) {
+    snprintf(buf, sizeof buf, "AIR %d \xC2\xB7 HUM %.0f%%", s_view.pm25, s_view.humidity);
+  } else if (s_view.pm25 >= 0) {
+    snprintf(buf, sizeof buf, "AIR %d", s_view.pm25);
+  } else {
+    snprintf(buf, sizeof buf, "ROOM CALM");
+  }
+  lv_label_set_text(rm_sub, buf);
+  static const char *const MNAME[4] = {"WORK", "MOVIE", "SLEEP", "AIR"};
+  static const uint32_t MCOL[4] = {0xf59e0b, 0xf2994a, 0x818cf8, 0x5fd4e6};
+  lv_label_set_text(rm_mode, MNAME[rm_active & 3]);
+  lv_obj_set_style_text_color(rm_mode, lv_color_hex(MCOL[rm_active & 3]), 0);
+  if (rm_canvas) lv_obj_invalidate(rm_canvas);
+}
+
+static void rm_tap_cb(lv_event_t *) {
+  lv_point_t p;
+  lv_indev_get_point(lv_indev_get_act(), &p);
+  float a = compass((float)(p.x - CX), (float)(p.y - CY));
+  int q = (a >= 315 || a < 45) ? 0 : (a < 135) ? 1 : (a < 225) ? 2 : 3;
+  rm_active = (uint8_t)q;
+  if (q == 0) run_scene(2);       // Focus / Work
+  else if (q == 1) run_scene(0);  // Movie
+  else if (q == 2) run_scene(3);  // Sleep
+  else {
+    HbEntity *f = purifier();
+    if (f) command_mode(*f, f->on ? "auto" : "favorite");
+    else show_toast("Air purifier toggle", true);
+  }
+  render_room_pixel();
+}
+
+static void build_room_pixel(lv_obj_t *t) {
+  rm_canvas = mk_blank(t);
+  lv_obj_set_size(rm_canvas, SCR, SCR);
+  lv_obj_set_style_bg_color(rm_canvas, C_BG, 0);
+  lv_obj_set_style_bg_opa(rm_canvas, LV_OPA_COVER, 0);
+  lv_obj_add_flag(rm_canvas, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(rm_canvas, rm_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_add_event_cb(rm_canvas, rm_tap_cb, LV_EVENT_CLICKED, nullptr);
+
+  rm_mode = mk_label(rm_canvas, "MOVIE", F_S, lv_color_hex(0xf2994a));
+  lv_obj_align(rm_mode, LV_ALIGN_CENTER, 0, -56);
+  rm_temp = mk_label(rm_canvas, "--\xC2\xB0", F_XL, C_TEXT);
+  lv_obj_align(rm_temp, LV_ALIGN_CENTER, 0, -6);
+  rm_sub = mk_label(rm_canvas, "ROOM", F_S, lv_color_hex(0x5fd4e6));
+  lv_obj_align(rm_sub, LV_ALIGN_CENTER, 0, 38);
+
+  // Subtle edge quadrant labels
+  lv_obj_t *l0 = mk_label(rm_canvas, "WORK", F_S, lv_color_hex(0x888480));
+  lv_obj_align(l0, LV_ALIGN_CENTER, 0, -162);
+  lv_obj_t *l1 = mk_label(rm_canvas, "MOVIE", F_S, lv_color_hex(0x888480));
+  lv_obj_align(l1, LV_ALIGN_CENTER, 144, 0);
+  lv_obj_t *l2 = mk_label(rm_canvas, "SLEEP", F_S, lv_color_hex(0x888480));
+  lv_obj_align(l2, LV_ALIGN_CENTER, 0, 162);
+  lv_obj_t *l3 = mk_label(rm_canvas, "AIR", F_S, lv_color_hex(0x888480));
+  lv_obj_align(l3, LV_ALIGN_CENTER, -148, 0);
+}
+
+// ======================================================================
+// Crew (SWIPE UP): Variation A - Claude + Gemini Split Arc + Rows (Pixel)
+// ======================================================================
+
+static lv_obj_t *cr_cld_lbl, *cr_gem_lbl;
+static lv_obj_t *cr_repo[3], *cr_step[3], *cr_tag[3];
+
+static bool is_gemini_session(const AgentInfo &a) {
+  if (a.provider[0]) return strcasecmp(a.provider, "gemini") == 0;
+  return strcasestr(a.id, "gem") || strcasestr(a.repo, "gem") || strcasestr(a.task, "gem");
+}
+
+static void cr_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
+  // Left arc = Claude quota (amber), Right arc = Gemini quota (blue)
+  int cld_pct = s_agents.usage_pct >= 0 ? LV_CLAMP(0, s_agents.usage_pct, 100) : 0;
+  int gem_pct = s_agents.gemini_usage_pct >= 0 ? LV_CLAMP(0, s_agents.gemini_usage_pct, 100) : 0;
+  pixel_arc_draw(ctx, c, 212, 10, 100, 260, lv_color_hex(0x22242c), 180);
+  if (cld_pct > 0) pixel_arc_draw(ctx, c, 212, 10, 100, 100 + (160 * cld_pct) / 100, lv_color_hex(0xf59e0b), LV_OPA_COVER);
+  pixel_arc_draw(ctx, c, 212, 10, -80, 80, lv_color_hex(0x22242c), 180);
+  if (gem_pct > 0) pixel_arc_draw(ctx, c, 212, 10, -80, -80 + (160 * gem_pct) / 100, lv_color_hex(0x60a5fa), LV_OPA_COVER);
+  // Dashed pixel row dividers
+  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y - 36, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
+  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y + 48, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
+}
+
+static void cr_cat_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  if (idx >= s_agents.count) {
+    chonk_draw_centered(ctx, CHONK_IDLE_0, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 4,
+                        lv_color_hex(0x3a3a44), lv_color_hex(0x555562), false);
+    return;
+  }
+  const AgentInfo &ag = s_agents.sessions[idx];
+  ChonkFrameId fid = ag.state == AGENT_WAITING ? ((cr_step_tick & 1) ? CHONK_WAITING_0 : CHONK_WAITING_1)
+                   : ag.state == AGENT_DONE    ? CHONK_DONE
+                   : ag.state == AGENT_ERROR   ? CHONK_ERROR
+                                               : ((cr_step_tick & 1) ? CHONK_WORKING_0 : CHONK_WORKING_1);
+  uint32_t col = ag.state == AGENT_WAITING ? 0xf59e0b
+               : ag.state == AGENT_ERROR   ? 0xef4444
+               : is_gemini_session(ag)     ? 0x60a5fa
+                                           : 0x34d399;
+  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 4,
+                      lv_color_hex(col), lv_color_hex(0xffd166), false);
+}
+
+static void cr_row_tap_cb(lv_event_t *e) {
+  int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  if (idx < s_agents.count && s_agents.sessions[idx].id[0]) {
+    companion_focus_session(s_agents.sessions[idx].id);
+    show_toast("Focusing session", true);
+  }
+}
+
+static void render_crew() {
+  if (!cr_canvas) return;
+  char buf[32];
+  if (s_agents.usage_pct >= 0) snprintf(buf, sizeof buf, "CLD %d%%", s_agents.usage_pct);
+  else snprintf(buf, sizeof buf, "CLD --");
+  lv_label_set_text(cr_cld_lbl, buf);
+  if (s_agents.gemini_usage_pct >= 0) snprintf(buf, sizeof buf, "GEM %d%%", s_agents.gemini_usage_pct);
+  else snprintf(buf, sizeof buf, "GEM --");
+  lv_label_set_text(cr_gem_lbl, buf);
+
+  for (int i = 0; i < 3; i++) {
+    if (i < s_agents.count) {
+      const AgentInfo &a = s_agents.sessions[i];
+      bool gem = is_gemini_session(a);
+      lv_label_set_text(cr_repo[i], a.repo[0] ? a.repo : "session");
+      const char *st = a.state == AGENT_WAITING ? "Needs input"
+                     : a.state == AGENT_DONE    ? "Done"
+                     : a.state == AGENT_ERROR   ? "Error"
+                                                : (a.step[0] ? a.step : "Working");
+      lv_label_set_text(cr_step[i], st);
+      lv_label_set_text(cr_tag[i], gem ? "GEM" : "CLD");
+      lv_obj_set_style_text_color(cr_tag[i], lv_color_hex(gem ? 0x60a5fa : 0xf59e0b), 0);
+      lv_obj_clear_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+      lv_obj_invalidate(cr_cat[i]);
+    } else if (i == 0 && s_agents.count == 0) {
+      lv_label_set_text(cr_repo[i], "No active agents");
+      lv_label_set_text(cr_step[i], "Claude & Gemini idle");
+      lv_label_set_text(cr_tag[i], "--");
+      lv_obj_set_style_text_color(cr_tag[i], C_MUTED, 0);
+      lv_obj_clear_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+      lv_obj_invalidate(cr_cat[i]);
+    } else {
+      lv_obj_add_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  lv_obj_invalidate(cr_canvas);
+}
+
+static void build_crew(lv_obj_t *t) {
+  cr_canvas = mk_blank(t);
+  lv_obj_set_size(cr_canvas, SCR, SCR);
+  lv_obj_add_event_cb(cr_canvas, cr_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+
+  cr_cld_lbl = mk_label(t, "CLD --", F_S, lv_color_hex(0xf59e0b));
+  lv_obj_align(cr_cld_lbl, LV_ALIGN_CENTER, -68, -142);
+  cr_gem_lbl = mk_label(t, "GEM --", F_S, lv_color_hex(0x60a5fa));
+  lv_obj_align(cr_gem_lbl, LV_ALIGN_CENTER, 68, -142);
+
+  static const int16_t RY[3] = {-76, 8, 92};
+  for (int i = 0; i < 3; i++) {
+    cr_row[i] = mk_blank(t);
+    lv_obj_set_size(cr_row[i], 308, 66);
+    lv_obj_align(cr_row[i], LV_ALIGN_CENTER, 0, RY[i]);
+    lv_obj_add_flag(cr_row[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(cr_row[i], cr_row_tap_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+
+    cr_cat[i] = mk_blank(cr_row[i]);
+    lv_obj_set_size(cr_cat[i], 54, 46);
+    lv_obj_align(cr_cat[i], LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_clear_flag(cr_cat[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(cr_cat[i], cr_cat_draw_cb, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)i);
+
+    cr_repo[i] = mk_label(cr_row[i], "", F_M, C_TEXT);
+    lv_obj_set_width(cr_repo[i], 190);
+    lv_label_set_long_mode(cr_repo[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(cr_repo[i], LV_ALIGN_LEFT_MID, 60, -12);
+
+    cr_step[i] = mk_label(cr_row[i], "", F_S, C_MUTED);
+    lv_obj_set_width(cr_step[i], 190);
+    lv_label_set_long_mode(cr_step[i], LV_LABEL_LONG_DOT);
+    lv_obj_align(cr_step[i], LV_ALIGN_LEFT_MID, 60, 14);
+
+    cr_tag[i] = mk_label(cr_row[i], "", F_S, lv_color_hex(0xf59e0b));
+    lv_obj_align(cr_tag[i], LV_ALIGN_RIGHT_MID, -4, 0);
+  }
+}
+
+// ======================================================================
+// Desk Action Hub (SWIPE DOWN): Variation D - Rotary Action Wheel (Pixel)
+// ======================================================================
+
+static lv_obj_t *act_canvas;
+
+static void act_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
+  static const int16_t A0[4] = {276, 6, 96, 186};
+  static const uint32_t COL[4] = {0xf2994a, 0x34d399, 0x818cf8, 0x5fd4e6};
+  for (int i = 0; i < 4; i++) {
+    pixel_arc_draw(ctx, c, 204, 15, A0[i], A0[i] + 78, lv_color_hex(COL[i]), LV_OPA_COVER);
+    pixel_arc_draw(ctx, c, 174, 8, A0[i] + 4, A0[i] + 74, lv_color_hex(COL[i]), 70);
+  }
+}
+
+static void act_cat_draw_cb(lv_event_t *e) {
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  chonk_draw_centered(ctx, (act_tick & 1) ? CHONK_IDLE_1 : CHONK_IDLE_0,
+                      (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 8,
+                      lv_color_hex(0xe07a5f), lv_color_hex(0xffd166), false);
+}
+
+static void act_tap_cb(lv_event_t *) {
+  lv_point_t p;
+  lv_indev_get_point(lv_indev_get_act(), &p);
+  float a = compass((float)(p.x - CX), (float)(p.y - CY));
+  if (a < 90) run_scene(0);       // MOVIE (top-right)
+  else if (a < 180) run_scene(2); // WORK (bottom-right)
+  else if (a < 270) run_scene(3); // SLEEP (bottom-left)
+  else {
+    HbEntity *f = purifier();
+    if (f) command_mode(*f, f->on ? "auto" : "favorite");
+    else show_toast("Air purifier toggle", true);
+  }
+}
+
+static void build_action_wheel(lv_obj_t *t) {
+  act_canvas = mk_blank(t);
+  lv_obj_set_size(act_canvas, SCR, SCR);
+  lv_obj_set_style_bg_color(act_canvas, C_BG, 0);
+  lv_obj_set_style_bg_opa(act_canvas, LV_OPA_COVER, 0);
+  lv_obj_add_flag(act_canvas, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(act_canvas, act_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+  lv_obj_add_event_cb(act_canvas, act_tap_cb, LV_EVENT_CLICKED, nullptr);
+
+  act_cat = mk_blank(act_canvas);
+  lv_obj_set_size(act_cat, 108, 92);
+  lv_obj_center(act_cat);
+  lv_obj_clear_flag(act_cat, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(act_cat, act_cat_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+
+  static const int16_t LX[4] = {92, 92, -92, -92};
+  static const int16_t LY[4] = {-92, 92, 92, -92};
+  static const char *const LL[4] = {"MOVIE", "WORK", "SLEEP", "AIR"};
+  static const uint32_t LC[4] = {0xf2994a, 0x34d399, 0x818cf8, 0x5fd4e6};
+  for (int i = 0; i < 4; i++) {
+    lv_obj_t *lb = mk_label(act_canvas, LL[i], F_S, lv_color_hex(LC[i]));
+    lv_obj_align(lb, LV_ALIGN_CENTER, LX[i], LY[i]);
+  }
+}
+
 static void render_screen(int s) {
   switch (s) {
-    case UI_LIGHTS: render_lights(); break;
+    case UI_LIGHTS: render_room_pixel(); break;
     case UI_MUSIC: render_music(); break;
     case UI_MAC: render_mac(); break;
-    case UI_CLOCK: render_clock(); break;
+    case UI_CLOCK: if (act_canvas) lv_obj_invalidate(act_canvas); break;
+    case UI_CREW: render_crew(); break;
     default: break;
   }
 }
@@ -1432,6 +2053,7 @@ static void open_from_home(int s) {
     case UI_MUSIC: open_screen(s, 70, 0, true); break;
     case UI_MAC: open_screen(s, 0, 70, true); break;
     case UI_CLOCK: open_screen(s, 0, -70, true); break;
+    case UI_CREW: open_screen(s, 0, 70, true); break;
     default: break;
   }
 }
@@ -1447,8 +2069,7 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     T.p0 = T.p = p;
     T.t0 = now;
     T.screen0 = movie_active() ? -1 : s_screen;
-    T.dial = (T.screen0 == UI_LIGHTS && dial_grab(lt_dial, p.x - CX, p.y - CY)) ||
-             (T.screen0 == UI_MUSIC && dial_grab(md_dial, p.x - CX, p.y - CY));
+    T.dial = (T.screen0 == UI_MUSIC && dial_grab(md_dial, p.x - CX, p.y - CY));
     s_last_touch = now;
     return;
   }
@@ -1487,7 +2108,7 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
   if (T.swipe) {
     if (T.screen0 == UI_MAC) {
       if (abs(dx) >= abs(dy)) open_from_home(dx > 0 ? UI_LIGHTS : UI_MUSIC);
-      else if (dy > 0) open_from_home(UI_CLOCK);
+      else open_from_home(dy < 0 ? UI_CREW : UI_CLOCK);
     } else if (T.screen0 != UI_HOME) {
       open_screen(UI_MAC, 0, 0, false);
     } else if (abs(dx) >= abs(dy)) {
@@ -1547,33 +2168,10 @@ static void imu_tick(bool screen_off) {
 }
 
 static void power_tick_cb(lv_timer_t *) {
-  static uint8_t level = 255;
-  imu_tick(level == 0);
+  imu_tick(s_bright_level == 0);
   const uint32_t idle = lv_disp_get_inactive_time(nullptr);
   if (s_screen != UI_MAC && s_screen != UI_HOME && !T.down && lv_tick_elaps(s_last_touch) > OVERLAY_RETURN_MS) open_screen(UI_MAC, 0, 0, false);
-#if HB_ALWAYS_ON
-  // Always on, but at night Pumpkin sleeps on a dimmed screen until touched.
-  uint8_t want = night_now() && idle > NIGHT_DIM_MS && !movie_active() && s_screen == UI_HOME ? NIGHT_LEVEL : 255;
-#else
-  const bool on_home = s_screen == UI_HOME;
-  const uint32_t dim_ms = on_home ? HB_FACE_DIM_MS : HB_SCREEN_DIM_MS;
-  const uint32_t off_ms = on_home ? HB_FACE_OFF_MS : HB_SCREEN_OFF_MS;
-  uint8_t want = s_face_down_off ? 0 : idle > off_ms ? 0 : idle > dim_ms ? 40 : 255;
-#endif
-  if (want == level) return;
-  const bool was_awake = level > 0;
-  board_set_brightness(want);
-  level = want;
-  s_awake = want > 0;
-  if (!s_awake) face_on_sleep();
-  else face_on_dim(want < 255);
-  update_face();
-  if (s_awake && !was_awake) {
-    face_on_wake();
-    lv_indev_t *indev = lv_indev_get_next(nullptr);
-    if (indev && lv_indev_get_obj_act()) lv_indev_wait_release(indev);
-    hb_refresh();
-  }
+  apply_brightness(target_brightness(idle));
 }
 
 bool ui_is_awake() { return s_awake; }
@@ -1586,7 +2184,15 @@ static void clock_tick_cb(lv_timer_t *) {
   char buf[8];
   strftime(buf, sizeof buf, "%H:%M", &tm);
   if (strcmp(buf, lv_label_get_text(home_time))) lv_label_set_text(home_time, buf);
-  if (s_screen == UI_CLOCK) render_clock();
+  if (s_screen == UI_CREW && cr_canvas) {
+    cr_step_tick++;
+    render_crew();
+  }
+  if (s_screen == UI_CLOCK && act_cat) {
+    act_tick++;
+    lv_obj_invalidate(act_cat);
+  }
+  if (s_screen == UI_LIGHTS) render_room_pixel();
 }
 
 // ======================================================================
@@ -1629,26 +2235,28 @@ void ui_on_sys(const MacStats &m) {
   s_mac = m;
   s_mac_hot_n = m.cpu >= MAC_HOT_CPU ? (uint8_t)LV_MIN(s_mac_hot_n + 1, 200) : 0;
   face_set_mac_hot(mac_hot());
+  apply_brightness(target_brightness(lv_disp_get_inactive_time(nullptr)));
   render_collar();
-  if (s_screen == UI_MAC) render_mac();
+  if (s_screen == UI_MAC) {
+    render_mac();
+    if (hero_open) hero_update_text();
+  }
 }
-
-static ContextState s_ctx{};
-static AgentsState s_agents{};
 
 void ui_on_context(const ContextState &ctx) {
   s_ctx = ctx;
-  if (!strcmp(ctx.face, "orbit") || !strcmp(ctx.face, "build")) {
-    if (s_screen == UI_HOME) open_screen(UI_MAC, 0, 70, false);
-  } else if (!strcmp(ctx.face, "music")) {
-    if (s_screen != UI_MUSIC) open_screen(UI_MUSIC, 70, 0, false);
-  } else if (!strcmp(ctx.face, "night")) {
-    if (s_screen != UI_CLOCK) open_screen(UI_CLOCK, 0, -70, false);
-  }
+  if (s_screen == UI_HOME) open_screen(UI_MAC, 0, 70, false);
+  if (mac_chonk) lv_obj_invalidate(mac_chonk);
+  if (hero_cat) lv_obj_invalidate(hero_cat);
+  if (hero_open) hero_update_text();
 }
 
 void ui_on_agents(const AgentsState &ag) {
   s_agents = ag;
+  refresh_agent_dots();
+  if (mac_chonk) lv_obj_invalidate(mac_chonk);
+  if (hero_open) hero_update_text();
+  if (s_screen == UI_CREW) render_crew();
 }
 
 void ui_on_event(const PopinEvent &ev) {
@@ -1728,9 +2336,12 @@ void ui_init() {
   build_wheel();
   for (int i = 1; i < UI_SCREEN_COUNT; i++) ov[i] = mk_overlay(scr);
   build_lights(ov[UI_LIGHTS]);
+  build_room_pixel(ov[UI_LIGHTS]);  // Pixel Radial Quadrant Arcs (Variation A)
   build_music(ov[UI_MUSIC]);
   build_mac(ov[UI_MAC]);
   build_clock(ov[UI_CLOCK]);
+  build_action_wheel(ov[UI_CLOCK]); // Pixel Rotary Action Wheel (Variation D)
+  build_crew(ov[UI_CREW]);          // Pixel Claude + Gemini Split Arc + Rows (Variation A)
 
   movie_build(scr, home, CAT_DY);  // above the screens, below the toast
   movie_set_on_change([] {

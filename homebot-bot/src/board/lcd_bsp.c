@@ -42,7 +42,7 @@ static const sh8601_lcd_init_cmd_t sh8601_lcd_init_cmds[] = {
   {0x53, (uint8_t[]){0x20}, 1, 10},
   {0x51, (uint8_t[]){0x00}, 1, 10},
   {0x29, (uint8_t[]){0x00}, 0, 10},
-  {0x51, (uint8_t[]){0xFF}, 1, 0},
+  {0x51, (uint8_t[]){0x5A}, 1, 0},
 };
 static const sh8601_lcd_init_cmd_t co5300_lcd_init_cmds[] = {
   {0x11, (uint8_t[]){0x00}, 0, 80},
@@ -51,7 +51,7 @@ static const sh8601_lcd_init_cmd_t co5300_lcd_init_cmds[] = {
   {0x63, (uint8_t[]){0xFF}, 1, 1},
   {0x51, (uint8_t[]){0x00}, 1, 1},
   {0x29, (uint8_t[]){0x00}, 0, 10},
-  {0x51, (uint8_t[]){0xFF}, 1, 0},
+  {0x51, (uint8_t[]){0x5A}, 1, 0},
 };
 
 static board_perf_t s_perf;

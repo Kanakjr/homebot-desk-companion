@@ -70,7 +70,7 @@ def sample_signals():
     """Poll all Mac context signals in one call (intended for asyncio.to_thread)."""
     app = front_app()
     idle = idle_seconds()
-    sp = spotify_state() if app.lower() == "spotify" else None
+    sp = spotify_state()
     return {
         "front_app": app,
         "idle_s": idle,

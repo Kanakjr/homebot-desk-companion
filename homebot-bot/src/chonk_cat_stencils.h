@@ -91,8 +91,9 @@ static inline void chonk_draw_centered(lv_draw_ctx_t *ctx, ChonkFrameId id,
                                        bool flip_x, lv_opa_t opa = LV_OPA_COVER) {
   if (id >= CHONK_FRAME_COUNT) id = CHONK_IDLE_0;
   const ChonkFrame &f = CHONK_FRAMES[id];
-  const int16_t x0 = cx - (CHONK_W * px) / 2;
-  const int16_t y0 = cy - (CHONK_H * px) / 2;
+  const int16_t gap = (px >= 18) ? 2 : (px >= 5 ? 1 : 0);
+  const int16_t x0 = cx - (CHONK_W * px) / 2 + gap / 2;
+  const int16_t y0 = cy - (CHONK_H * px) / 2 + gap / 2;
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   dsc.bg_opa = opa;
@@ -110,8 +111,8 @@ static inline void chonk_draw_centered(lv_draw_ctx_t *ctx, ChonkFrameId id,
       lv_area_t a = {
         (lv_coord_t)(x0 + dc * px),
         (lv_coord_t)(y0 + r * px),
-        (lv_coord_t)(x0 + (dc + 1) * px - 1),
-        (lv_coord_t)(y0 + (r + 1) * px - 1)
+        (lv_coord_t)(x0 + (dc + 1) * px - 1 - gap),
+        (lv_coord_t)(y0 + (r + 1) * px - 1 - gap)
       };
       lv_draw_rect(ctx, &dsc, &a);
     }

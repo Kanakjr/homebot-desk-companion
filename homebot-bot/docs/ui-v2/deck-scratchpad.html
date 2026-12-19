@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HomeBot UI v2 — Full 1:1 Deck Scratchpad (466×466)</title>
+<style>
+  :root {
+    --bg: #0a0a0d;
+    --panel: #131318;
+    --border: #25252e;
+    --text: #f3ece5;
+    --muted: #8b8580;
+    --accent: #e07a5f;
+    --cpu: #34d399;
+    --ram: #60a5fa;
+    --disk: #a78bfa;
+    --temp: #f59e0b;
+    --bad: #ef4444;
+    --scale: 0.72;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 20px 56px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding: 14px 18px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  header .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select {
+    background: #1d1d24;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  button.active { background: var(--accent); color: #141012; border-color: var(--accent); font-weight: 600; }
+  .badge {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 99px;
+    background: rgba(52,211,153,0.14);
+    color: var(--cpu);
+    border: 1px solid rgba(52,211,153,0.35);
+  }
+  .badge.warn {
+    background: rgba(239,68,68,0.16);
+    color: var(--bad);
+    border-color: rgba(239,68,68,0.45);
+  }
+  .scale-ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    background: #1d1d24;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px 10px;
+  }
+  input[type="range"] { width: 84px; accent-color: var(--accent); }
+
+  /* Cross-map layout */
+  .cross-map {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    grid-template-rows: repeat(3, auto);
+    justify-content: center;
+    align-items: center;
+    gap: 22px;
+    margin: 18px auto;
+  }
+  .pos-up     { grid-column: 2; grid-row: 1; }
+  .pos-left   { grid-column: 1; grid-row: 2; }
+  .pos-center { grid-column: 2; grid-row: 2; }
+  .pos-right  { grid-column: 3; grid-row: 2; }
+  .pos-down   { grid-column: 2; grid-row: 3; }
+
+  .node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .node-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .node-label strong { color: var(--text); }
+  .dir-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 99px;
+    background: #1e1e26;
+    color: var(--muted);
+  }
+
+  .bezel {
+    width: calc(466px * var(--scale));
+    height: calc(466px * var(--scale));
+    border-radius: 50%;
+    background: #000;
+    box-shadow: 0 0 0 6px #1e1e26, 0 18px 40px rgba(0,0,0,0.72);
+    overflow: hidden;
+    position: relative;
+    cursor: pointer;
+    transition: box-shadow 0.16s ease;
+  }
+  .bezel.active-screen { box-shadow: 0 0 0 4px var(--accent), 0 0 0 9px #1e1e26, 0 18px 44px rgba(0,0,0,0.75); }
+  .bezel canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Focus/single view */
+  .single-stage {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    margin: 20px auto;
+  }
+  body.mode-single .cross-map { display: none; }
+  body.mode-single .single-stage { display: flex; }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 96px);
+    gap: 6px;
+    text-align: center;
+  }
+  .dpad .empty { visibility: hidden; }
+
+  .notes {
+    margin-top: 24px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .note-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #bfb9b3;
+  }
+  .note-card h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--text); }
+  code {
+    background: #1d1d24;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    color: #ffd166;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>HomeBot UI v2 · 1:1 Deck Scratchpad (466×466)</h1>
+      <div class="sub">Verify scale, font sizes, safe glyphs, and swipe directions before flashing. Click center dial to toggle Avatar-First ↔ Stats-Up.</div>
+    </div>
+    <div class="toolbar">
+      <button id="btn-map" class="active" onclick="setView('map')">Cross-Map</button>
+      <button id="btn-single" onclick="setView('single')">Interactive Swipe</button>
+      <select id="sel-profile" onchange="setProfile(this.value)" title="Preview Avatar-First profile">
+        <option value="orbit">Profile: Orbit Idle</option>
+        <option value="coding">Profile: Coding / Cursor</option>
+        <option value="waiting">Profile: Claude Waiting</option>
+        <option value="build_run">Profile: Build Sprint</option>
+        <option value="build_ok">Profile: Build Passed</option>
+        <option value="build_fail">Profile: Build Failed</option>
+        <option value="music">Profile: Spotify Groove</option>
+        <option value="cinema">Profile: Cinema Movie</option>
+        <option value="hot">Profile: Mac Running Hot</option>
+        <option value="homebot">Profile: Sleep / Night</option>
+      </select>
+      <select id="sel-down" onchange="setDownMode(this.value)" title="Compare radial Swipe Down ideas">
+        <option value="dial">↓ Down: Magnetic Action Orbs</option>
+        <option value="radar">↓ Down: Live Desk Radar</option>
+        <option value="horizon">↓ Down: Event Horizon Arc</option>
+      </select>
+      <button id="btn-stats" onclick="toggleStats()">Toggle Stats-Up</button>
+      <button id="btn-guides" onclick="toggleGuides()">Show Guides</button>
+      <label class="scale-ctl">Scale <input id="rng-scale" type="range" min="0.45" max="1.0" step="0.05" value="0.65" oninput="setScale(this.value)" /><span id="lbl-scale">65%</span></label>
+      <span id="glyph-badge" class="badge">Glyphs OK</span>
+    </div>
+  </header>
+
+  <!-- Full 5-screen Cross-Map -->
+  <div class="cross-map">
+    <div class="node pos-up">
+      <div class="node-label"><span class="dir-pill">SWIPE ↑</span><strong>Crew · Agents</strong></div>
+      <div class="bezel" id="bz-crew" onclick="focusScreen('crew')"><canvas id="cv-crew" width="466" height="466"></canvas></div>
+    </div>
+
+    <div class="node pos-left">
+      <div class="node-label"><span class="dir-pill">SWIPE ←</span><strong>Room &amp; Lights</strong></div>
+      <div class="bezel" id="bz-room" onclick="focusScreen('room')"><canvas id="cv-room" width="466" height="466"></canvas></div>
+    </div>
+
+    <div class="node pos-center">
+      <div class="node-label"><span class="dir-pill">HOME</span><strong>Avatar-First / Stats-Up</strong></div>
+      <div class="bezel active-screen" id="bz-home" onclick="toggleStats()"><canvas id="cv-home" width="466" height="466"></canvas></div>
+    </div>
+
+    <div class="node pos-right">
+      <div class="node-label"><span class="dir-pill">SWIPE →</span><strong>Media &amp; Cinema</strong></div>
+      <div class="bezel" id="bz-media" onclick="focusScreen('media')"><canvas id="cv-media" width="466" height="466"></canvas></div>
+    </div>
+
+    <div class="node pos-down">
+      <div class="node-label"><span class="dir-pill">SWIPE ↓</span><strong id="lbl-down">Magnetic Action Orbs</strong></div>
+      <div class="bezel" id="bz-clock" onclick="focusScreen('clock')"><canvas id="cv-clock" width="466" height="466"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Single-device interactive view -->
+  <div class="single-stage">
+    <div class="node-label"><strong id="single-title">HOME · Avatar-First</strong></div>
+    <div class="bezel active-screen" id="bz-single" onclick="onSingleClick()"><canvas id="cv-single" width="466" height="466"></canvas></div>
+    <div class="dpad">
+      <div class="empty"></div>
+      <button onclick="focusScreen('crew')">↑ Crew</button>
+      <div class="empty"></div>
+      <button onclick="focusScreen('room')">← Room</button>
+      <button onclick="focusScreen('home')" class="active">● Home</button>
+      <button onclick="focusScreen('media')">Media →</button>
+      <div class="empty"></div>
+      <button onclick="focusScreen('clock')">↓ Clock</button>
+      <div class="empty"></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note-card">
+      <h3>Why you saw boxes (□)</h3>
+      <code>hb_inter_16/20/24/32</code> only includes ASCII <code>0x20–0x7E</code> plus <code>° · …</code>.
+      The old string <code>Air 12 µg/m³</code> used <code>µ</code> (<code>0xB5</code>) and <code>³</code> (<code>0xB3</code>), rendering two boxes.
+      Fixed to <code>Air 12 ug/m3</code>, and this scratchpad now auto-audits every rendered label!
+    </div>
+    <div class="note-card">
+      <h3>New Bold Stats-Up Layout (Click Center)</h3>
+      Instead of one big number + tiny 16px subtitle, Stats-Up now uses a <strong>2×2 bold metric grid</strong> inside the bright Segmented Rim:
+      <strong>CPU 28%</strong> (<code>32px</code>), <strong>RAM 62%</strong> (<code>32px</code>), <strong>DISK 49%</strong> (<code>32px</code>), <strong>TEMP Cool</strong> (<code>24px</code>),
+      with the small cat cleanly perched at 6 o'clock.
+    </div>
+    <div class="note-card">
+      <h3>Zero Boxes — Pure Round AMOLED</h3>
+      Removed every grey rectangular tile. On OLED, <strong>pure black + glowing radial arcs + big floating typography</strong> looks dramatically sharper and feels custom-built for a 466×466 round dial.
+    </div>
+    <div class="note-card">
+      <h3>3 Round-Native ↓ Swipe Down Concepts</h3>
+      <strong>1. Magnetic Action Orbs:</strong> 6 glowing circular orbs arranged around the Stepped Chonk Cat (<code>Movie</code>, <code>Work</code>, <code>Sleep</code>, <code>Air</code>, <code>Mute</code>, <code>Sync</code>). One-thumb tap.<br />
+      <strong>2. Live Desk Radar:</strong> Rotating thin radar sweep with glowing live nodes (<code>Mac</code>, <code>Air</code>, <code>Print</code>, <code>CLD</code>, <code>GEM</code>) orbiting the cat.<br />
+      <strong>3. Event Horizon Arc:</strong> Minimalist Teenage Engineering style — glowing event dots on the rim + big latest event in pure black center.
+    </div>
+  </div>
+</div>
+
+<script>
+// Exact glyph whitelist from homebot-bot/tools/fonts/make_fonts.py
+function isGlyphSafe(ch) {
+  const cp = ch.codePointAt(0);
+  return (cp >= 0x20 && cp <= 0x7E) || ch === '°' || ch === '·' || ch === '…';
+}
+const renderedStrings = [];
+function trackText(ctx, text, x, y) {
+  renderedStrings.push(String(text));
+  ctx.fillText(text, x, y);
+}
+
+// 12x10 Stepped Chonk Cat bitmasks (from chonk_cat_stencils.h)
+const F = {
+  idle_0:    { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  idle_1:    { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x002,0,0,0,0,0,0,0,0,0] },
+  blink:     { b:[0x000,0x220,0x7f0,0x7f0,0xffc,0xffd,0xffd,0x7fc,0x318,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  run_0:     { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffe,0x7fc,0x60c,0xc06,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  run_1:     { b:[0x220,0x7f0,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  run_2:     { b:[0x000,0x220,0x7f0,0x7f0,0xdbc,0xffd,0x7fc,0x1b0,0x1b0,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  work_0:    { b:[0x000,0x220,0x7f0,0xdbc,0xffd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x004,0,0,0,0,0,0,0,0,0] },
+  work_1:    { b:[0x000,0x000,0x220,0x7f0,0xdbc,0xffd,0xffc,0x7fc,0x318,0x000], s:[0x00a,0,0,0,0,0,0,0,0,0] },
+  wait_0:    { b:[0x000,0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000], s:[0x040,0x040,0,0,0,0,0,0,0,0] },
+  wait_1:    { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000], s:[0x040,0,0,0,0,0,0,0,0,0] },
+  done:      { b:[0x000,0x000,0x220,0x7f0,0xffc,0xffd,0x7fc,0x318,0x000,0x000], s:[0x002,0x004,0x008,0,0,0,0,0,0,0] },
+  error:     { b:[0x000,0x000,0x7fc,0xd5c,0xebc,0xffd,0x7fc,0x318,0x000,0x000], s:[0x802,0,0,0,0,0,0,0,0,0] },
+  happy_0:   { b:[0x000,0x220,0x7f0,0xdbd,0xffd,0xffc,0x7fc,0x60c,0x000,0x000], s:[0x404,0,0,0,0,0,0,0,0,0] },
+  happy_1:   { b:[0x220,0x7f0,0xdbd,0xffd,0x7fc,0x318,0x000,0x000,0x000,0x000], s:[0x004,0,0,0,0,0,0x800,0,0,0] },
+  worried:   { b:[0x000,0x000,0x410,0x7fc,0xdbc,0xffc,0xffd,0x7fc,0x1b0,0x000], s:[0,0,0,0,0,0,0,0,0,0] },
+  sleep_0:   { b:[0x000,0x000,0x000,0x000,0x220,0x7fc,0xffe,0xffe,0x7fc,0x000], s:[0x006,0x002,0x006,0,0,0,0,0,0,0] },
+};
+
+const PROFILES = {
+  orbit:      { accent:'#e07a5f', spark:'#ffd166', frames:[F.idle_0,F.idle_0,F.idle_1,F.blink], text:'All good · CPU 28%' },
+  coding:     { accent:'#34d399', spark:'#ffd166', frames:[F.work_0,F.work_1,F.work_0,F.blink], text:'homebot-bot · 2 agents' },
+  waiting:    { accent:'#f59e0b', spark:'#fde68a', frames:[F.wait_0,F.wait_1], text:'Input · homebot-bot' },
+  build_run:  { accent:'#b79cff', spark:'#e9d5ff', frames:[F.run_0,F.run_1,F.run_2], text:'Building homebot-bot 68%' },
+  build_ok:   { accent:'#34d399', spark:'#ffd166', frames:[F.happy_0,F.happy_1,F.done], text:'homebot-bot build ok' },
+  build_fail: { accent:'#ef4444', spark:'#fecaca', frames:[F.error,F.worried], text:'homebot-bot build failed' },
+  music:      { accent:'#5fd4e6', spark:'#a5f3fc', frames:[F.happy_0,F.idle_0,F.happy_1,F.idle_1], text:'Midnight City · M83' },
+  cinema:     { accent:'#f2994a', spark:'#fde68a', frames:[F.idle_0,F.blink,F.idle_1], text:'Dune Part Two' },
+  hot:        { accent:'#f97316', spark:'#ef4444', frames:[F.error,F.worried], text:'Hot · CPU 96%' },
+  homebot:    { accent:'#818cf8', spark:'#c7d2fe', frames:[F.sleep_0], text:'Quiet night · Air 12' },
+};
+
+let activeProfile = 'orbit';
+let downMode = 'dial';
+let statsOpen = false;
+let showGuides = false;
+let singleScreen = 'home';
+let tick = 0;
+
+function setDownMode(m) {
+  downMode = m;
+  const names = { dial: 'Magnetic Action Orbs', radar: 'Live Desk Radar', horizon: 'Event Horizon Arc' };
+  document.getElementById('lbl-down').textContent = names[m];
+  if (singleScreen === 'clock') document.getElementById('single-title').textContent = 'SWIPE ↓ · ' + names[m];
+}
+
+function setView(v) {
+  document.body.classList.toggle('mode-single', v === 'single');
+  document.getElementById('btn-map').classList.toggle('active', v === 'map');
+  document.getElementById('btn-single').classList.toggle('active', v === 'single');
+}
+function setScale(v) {
+  document.documentElement.style.setProperty('--scale', v);
+  document.getElementById('lbl-scale').textContent = Math.round(v * 100) + '%';
+}
+function setProfile(p) { activeProfile = p; }
+function toggleStats() {
+  statsOpen = !statsOpen;
+  document.getElementById('btn-stats').classList.toggle('active', statsOpen);
+}
+function toggleGuides() {
+  showGuides = !showGuides;
+  document.getElementById('btn-guides').classList.toggle('active', showGuides);
+}
+function focusScreen(id) {
+  singleScreen = id;
+  const titles = { home:'HOME · Avatar-First', crew:'SWIPE ↑ · Crew (Claude + Gemini)', room:'SWIPE ← · Radial Room Wheel', media:'SWIPE → · Media & Cinema', clock:'SWIPE ↓ · ' + (downMode==='radar'?'Live Desk Radar':downMode==='horizon'?'Event Horizon Arc':'Magnetic Action Orbs') };
+  document.getElementById('single-title').textContent = titles[id];
+  if (document.body.classList.contains('mode-single')) return;
+}
+function onSingleClick() {
+  if (singleScreen === 'home') toggleStats();
+}
+
+function drawArc(ctx, r, lw, deg0, deg1, col, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(233, 233, r, (deg0 - 90) * Math.PI/180, (deg1 - 90) * Math.PI/180);
+  ctx.stroke();
+  ctx.restore();
+}
+function drawChonk(ctx, frame, cx, cy, px, bodyCol, sparkCol) {
+  const gap = px >= 18 ? 2 : px >= 5 ? 1 : 0;
+  const x0 = cx - 6 * px + Math.floor(gap / 2);
+  const y0 = cy - 5 * px + Math.floor(gap / 2);
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 12; c++) {
+      const bit = 1 << (11 - c);
+      if (frame.b[r] & bit) {
+        ctx.fillStyle = bodyCol;
+        ctx.fillRect(x0 + c*px, y0 + r*px, px - gap, px - gap);
+      } else if (frame.s[r] & bit) {
+        ctx.fillStyle = sparkCol;
+        ctx.fillRect(x0 + c*px, y0 + r*px, px - gap, px - gap);
+      }
+    }
+  }
+}
+function drawGuides(ctx) {
+  if (!showGuides) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.arc(233,233,200,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(233,233,150,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(233,0); ctx.lineTo(233,466); ctx.moveTo(0,233); ctx.lineTo(466,233); ctx.stroke();
+  ctx.restore();
+}
+function clear(ctx) {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 466, 466);
+}
+
+// 1. CENTER: Avatar-First / Bold 2x2 Stats-Up
+function drawHome(ctx) {
+  clear(ctx);
+  const p = PROFILES[activeProfile];
+  const cpu = activeProfile === 'hot' ? 0.96 : 0.28;
+  const ram = activeProfile === 'hot' ? 0.89 : 0.62;
+  const disk = 0.49;
+  const temp = activeProfile === 'hot' ? 0.92 : 0.25;
+
+  const w = statsOpen ? 12 : 6;
+  const aTrack = statsOpen ? 0.85 : 0.35;
+  const aVal = statsOpen ? 1.0 : 0.30;
+  const segs = [
+    [cpu, activeProfile === 'hot' ? '#ef4444' : '#34d399', 7],
+    [ram, '#60a5fa', 97],
+    [disk, '#a78bfa', 187],
+    [temp, '#f59e0b', 277],
+  ];
+  segs.forEach(([v, col, deg]) => {
+    drawArc(ctx, 214, w, deg, deg + 76, '#22242c', aTrack);
+    drawArc(ctx, 214, w, deg, deg + 76 * v, col, aVal);
+  });
+
+  if (!statsOpen) {
+    const f = p.frames[tick % p.frames.length];
+    const dy = (activeProfile === 'homebot') ? ((tick & 1) ? 2 : 0) : ((tick & 1) ? -2 : 2);
+    drawChonk(ctx, f, 233, 212 + dy, 20, p.accent, p.spark);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#dcd6d0';
+    ctx.font = '500 18px Inter, -apple-system, sans-serif';
+    trackText(ctx, p.text, 233, 354);
+  } else {
+    // Open-air radial crosshair Stats-Up (NO boxes — pure black + thin hairlines + huge glowing numbers)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(233, 98); ctx.lineTo(233, 330);
+    ctx.moveTo(86, 214); ctx.lineTo(380, 214);
+    ctx.stroke();
+    ctx.restore();
+
+    const quads = [
+      { x: 162, y: 168, lbl: 'TEMP', val: activeProfile === 'hot' ? 'Hot' : 'Cool', col: '#f59e0b' },
+      { x: 304, y: 168, lbl: 'CPU',  val: Math.round(cpu*100) + '%', col: activeProfile === 'hot' ? '#ef4444' : '#34d399' },
+      { x: 162, y: 274, lbl: 'DISK', val: Math.round(disk*100) + '%', col: '#a78bfa' },
+      { x: 304, y: 274, lbl: 'RAM',  val: Math.round(ram*100) + '%', col: '#60a5fa' },
+    ];
+    ctx.textAlign = 'center';
+    quads.forEach(q => {
+      ctx.fillStyle = q.col;
+      ctx.font = '700 44px Inter, -apple-system, sans-serif';
+      trackText(ctx, q.val, q.x, q.y + 4);
+      ctx.fillStyle = '#7e7974';
+      ctx.font = '600 13px Inter, -apple-system, sans-serif';
+      trackText(ctx, q.lbl, q.x, q.y + 28);
+    });
+
+    // Small cat perched at 6 o'clock (tap to return)
+    drawChonk(ctx, p.frames[tick % p.frames.length], 233, 382, 5, p.accent, p.spark);
+  }
+  drawGuides(ctx);
+}
+
+// 2. SWIPE UP: Crew (Claude + Gemini Agents + Dual Quota Rim)
+function drawCrew(ctx) {
+  clear(ctx);
+  // Left arc = Claude quota (amber/coral), Right arc = Gemini quota (blue/cyan)
+  drawArc(ctx, 214, 9, 190, 350, '#22242c', 0.6);
+  drawArc(ctx, 214, 9, 190, 190 + 160 * 0.42, '#f59e0b', 0.95);
+  drawArc(ctx, 214, 9, 10, 170, '#22242c', 0.6);
+  drawArc(ctx, 214, 9, 10, 10 + 160 * 0.28, '#60a5fa', 0.95);
+
+  ctx.textAlign = 'center';
+  ctx.font = '700 14px Inter, -apple-system, sans-serif';
+  ctx.fillStyle = '#f59e0b';
+  trackText(ctx, 'CLAUDE 42%', 164, 84);
+  ctx.fillStyle = '#60a5fa';
+  trackText(ctx, 'GEMINI 28%', 302, 84);
+
+  const cards = [
+    { y: 156, repo: 'homebot-bot', step: 'Needs input',     col: '#f59e0b', tag: 'CLD', tagCol: '#f59e0b', fr: tick%2?F.wait_0:F.wait_1, state:'WAIT' },
+    { y: 244, repo: 'esp-ui-v2',   step: 'Flashing build',  col: '#60a5fa', tag: 'GEM', tagCol: '#60a5fa', fr: tick%2?F.work_0:F.work_1, state:'WORK' },
+    { y: 332, repo: 'homeserver',  step: '16 tests passed', col: '#34d399', tag: 'CLD', tagCol: '#f59e0b', fr: F.done, state:'DONE' },
+  ];
+  cards.forEach(c => {
+    ctx.fillStyle = '#15161c';
+    ctx.beginPath();
+    ctx.roundRect(58, c.y - 34, 350, 72, 16);
+    ctx.fill();
+    drawChonk(ctx, c.fr, 98, c.y + 2, 4, c.col, '#ffd166');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f3ece5';
+    ctx.font = '600 19px Inter, -apple-system, sans-serif';
+    trackText(ctx, c.repo, 134, c.y - 4);
+    // Provider mini pill
+    ctx.fillStyle = c.tagCol + '28';
+    ctx.beginPath(); ctx.roundRect(266, c.y - 20, 44, 20, 6); ctx.fill();
+    ctx.fillStyle = c.tagCol;
+    ctx.font = '700 11px Inter, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    trackText(ctx, c.tag, 288, c.y - 6);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#9b9590';
+    ctx.font = '500 15px Inter, -apple-system, sans-serif';
+    trackText(ctx, c.step, 134, c.y + 20);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = c.col;
+    ctx.font = '700 13px Inter, -apple-system, sans-serif';
+    trackText(ctx, c.state, 390, c.y + 6);
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#6f6a66';
+  ctx.font = '500 14px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'Tap agent to focus window', 233, 408);
+  drawGuides(ctx);
+}
+
+// 3. SWIPE LEFT: Radial Room Wheel (NO boxes — glowing quadrant arcs + living center readout)
+function drawRoom(ctx) {
+  clear(ctx);
+  // 4 tactile glowing mood/device arcs directly around the round bezel
+  const arcs = [
+    { deg: 280, span: 70, col: '#f59e0b', lbl: 'WORK',  on: false, lx: 233, ly: 66  },
+    { deg: 10,  span: 70, col: '#f2994a', lbl: 'MOVIE', on: true,  lx: 382, ly: 233 },
+    { deg: 100, span: 70, col: '#818cf8', lbl: 'SLEEP', on: false, lx: 233, ly: 408 },
+    { deg: 190, span: 70, col: '#5fd4e6', lbl: 'AIR',   on: true,  lx: 84,  ly: 233 },
+  ];
+  arcs.forEach(a => {
+    drawArc(ctx, 206, a.on ? 18 : 10, a.deg, a.deg + a.span, a.col, a.on ? 0.95 : 0.28);
+  });
+
+  // Soft radial glow matching active mode
+  const g = ctx.createRadialGradient(233, 233, 18, 233, 233, 150);
+  g.addColorStop(0, 'rgba(242,153,74,0.22)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 466, 466);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f3ece5';
+  ctx.font = '700 76px Inter, -apple-system, sans-serif';
+  trackText(ctx, '25°', 233, 238);
+  ctx.fillStyle = '#a5f3fc';
+  ctx.font = '600 18px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'AIR 12 · HUM 48%', 233, 276);
+  ctx.fillStyle = '#f2994a';
+  ctx.font = '700 14px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'MOVIE · DESK 72%', 233, 154);
+
+  // Arc edge labels (clean, minimal)
+  arcs.forEach(a => {
+    ctx.fillStyle = a.on ? a.col : '#66635f';
+    ctx.font = '700 13px Inter, -apple-system, sans-serif';
+    trackText(ctx, a.lbl, a.lx, a.ly + 4);
+  });
+  drawGuides(ctx);
+}
+
+// 4. SWIPE RIGHT: Media / Spotify & Cinema
+function drawMedia(ctx) {
+  clear(ctx);
+  drawArc(ctx, 214, 10, 0, 360, '#1f2329', 0.8);
+  drawArc(ctx, 214, 10, 0, 218, '#5fd4e6', 0.95);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#5fd4e6';
+  ctx.font = '600 16px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'SPOTIFY · PLAYING', 233, 96);
+  drawChonk(ctx, tick%2?F.happy_0:F.idle_0, 233, 174, 8, '#5fd4e6', '#a5f3fc');
+  ctx.fillStyle = '#f3ece5';
+  ctx.font = '700 28px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'Midnight City', 233, 258);
+  ctx.fillStyle = '#9b9590';
+  ctx.font = '500 18px Inter, -apple-system, sans-serif';
+  trackText(ctx, 'M83 · 2:24 / 4:03', 233, 288);
+
+  // Playback buttons
+  ctx.fillStyle = '#1b1c22';
+  ctx.beginPath(); ctx.arc(146, 348, 28, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(320, 348, 28, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#5fd4e6';
+  ctx.beginPath(); ctx.arc(233, 348, 36, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#141012';
+  ctx.font = '700 20px Inter, -apple-system, sans-serif';
+  trackText(ctx, '||', 233, 355);
+  ctx.fillStyle = '#dcd6d0';
+  trackText(ctx, '<<', 146, 355);
+  trackText(ctx, '>>', 320, 355);
+  drawGuides(ctx);
+}
+
+// 5. SWIPE DOWN: Round-native, zero-tile experiences (3 concepts selectable in dropdown)
+function drawClock(ctx) {
+  clear(ctx);
+  if (downMode === 'radar') {
+    // Live Desk Radar — concentric tracks + slow sweep + glowing orbiting live nodes
+    [72, 132, 192].forEach((r, i) => {
+      ctx.save();
+      ctx.strokeStyle = i === 2 ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(233, 233, r, 0, Math.PI*2); ctx.stroke();
+      ctx.restore();
+    });
+    const sweep = (performance.now() / 2200) * Math.PI * 2;
+    ctx.save();
+    const ang = sweep - Math.PI / 2;
+    ctx.strokeStyle = 'rgba(52,211,153,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(233, 233);
+    ctx.lineTo(233 + Math.cos(ang) * 192, 233 + Math.sin(ang) * 192);
+    ctx.stroke();
+    ctx.restore();
+
+    // Center cat
+    drawChonk(ctx, F.idle_0, 233, 233, 5, '#e07a5f', '#ffd166');
+
+    const blips = [
+      { r: 132, deg: -50, col: '#f59e0b', lbl: 'CLD' },
+      { r: 132, deg:  35, col: '#60a5fa', lbl: 'GEM' },
+      { r: 192, deg: 120, col: '#34d399', lbl: 'MAC 28%' },
+      { r: 192, deg: 215, col: '#5fd4e6', lbl: 'AIR 12' },
+      { r: 192, deg: 300, col: '#a78bfa', lbl: 'PRT 78%' },
+    ];
+    blips.forEach(b => {
+      const a = (b.deg - 90) * Math.PI / 180;
+      const x = 233 + Math.cos(a) * b.r;
+      const y = 233 + Math.sin(a) * b.r;
+      ctx.fillStyle = b.col;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI*2); ctx.fill();
+      ctx.font = '700 13px Inter, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#dcd6d0';
+      trackText(ctx, b.lbl, x, y + (b.deg > 90 && b.deg < 270 ? 22 : -14));
+    });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#7e7974';
+    ctx.font = '600 13px Inter, -apple-system, sans-serif';
+    trackText(ctx, 'DESK RADAR', 233, 412);
+  } else if (downMode === 'horizon') {
+    // Event Horizon Arc — Teenage Engineering style dot timeline + single big latest event
+    drawArc(ctx, 206, 4, 210, 510, '#272730', 1.0);
+    const evs = [
+      { deg: 240, col: '#60a5fa', r: 6 },
+      { deg: 290, col: '#f59e0b', r: 6 },
+      { deg: 345, col: '#a78bfa', r: 7 },
+      { deg: 405, col: '#34d399', r: 11 },
+    ];
+    evs.forEach(e => {
+      const a = (e.deg - 90) * Math.PI / 180;
+      ctx.fillStyle = e.col;
+      ctx.beginPath();
+      ctx.arc(233 + Math.cos(a) * 206, 233 + Math.sin(a) * 206, e.r, 0, Math.PI*2);
+      ctx.fill();
+    });
+    drawChonk(ctx, F.happy_0, 233, 152, 8, '#34d399', '#ffd166');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#34d399';
+    ctx.font = '700 14px Inter, -apple-system, sans-serif';
+    trackText(ctx, '06:12 · LATEST EVENT', 233, 240);
+    ctx.fillStyle = '#f3ece5';
+    ctx.font = '700 28px Inter, -apple-system, sans-serif';
+    trackText(ctx, 'homebot-bot OK', 233, 280);
+    ctx.fillStyle = '#8b8580';
+    ctx.font = '500 17px Inter, -apple-system, sans-serif';
+    trackText(ctx, 'Prev: Door 05:44 · Print 78%', 233, 316);
+  } else {
+    // Magnetic Action Orbs — 6 pure glowing circular orbs orbiting the Stepped Chonk Cat
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(233, 233, 146, 0, Math.PI*2); ctx.stroke();
+    ctx.restore();
+
+    drawChonk(ctx, tick%2?F.idle_0:F.idle_1, 233, 233, 7, '#e07a5f', '#ffd166');
+
+    const orbs = [
+      { lbl: 'MOVIE', col: '#f2994a', deg: 0 },
+      { lbl: 'WORK',  col: '#34d399', deg: 60 },
+      { lbl: 'AIR',   col: '#5fd4e6', deg: 120 },
+      { lbl: 'SLEEP', col: '#818cf8', deg: 180 },
+      { lbl: 'SYNC',  col: '#60a5fa', deg: 240 },
+      { lbl: 'MUTE',  col: '#f472b6', deg: 300 },
+    ];
+    orbs.forEach(o => {
+      const a = (o.deg - 90) * Math.PI / 180;
+      const x = 233 + Math.cos(a) * 146;
+      const y = 233 + Math.sin(a) * 146;
+      ctx.fillStyle = o.col + '22';
+      ctx.beginPath(); ctx.arc(x, y, 40, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = o.col;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f3ece5';
+      ctx.font = '700 13px Inter, -apple-system, sans-serif';
+      trackText(ctx, o.lbl, x, y + 5);
+    });
+  }
+  drawGuides(ctx);
+}
+
+const DRAWERS = { home: drawHome, crew: drawCrew, room: drawRoom, media: drawMedia, clock: drawClock };
+const CTXS = {
+  home:   document.getElementById('cv-home').getContext('2d'),
+  crew:   document.getElementById('cv-crew').getContext('2d'),
+  room:   document.getElementById('cv-room').getContext('2d'),
+  media:  document.getElementById('cv-media').getContext('2d'),
+  clock:  document.getElementById('cv-clock').getContext('2d'),
+  single: document.getElementById('cv-single').getContext('2d'),
+};
+
+function auditGlyphs() {
+  const bad = new Set();
+  for (const s of renderedStrings) {
+    for (const ch of s) {
+      if (!isGlyphSafe(ch)) bad.add(`${ch} (U+${ch.codePointAt(0).toString(16).toUpperCase()})`);
+    }
+  }
+  const el = document.getElementById('glyph-badge');
+  if (bad.size === 0) {
+    el.className = 'badge';
+    el.textContent = 'Glyphs OK (ASCII + ° · …)';
+  } else {
+    el.className = 'badge warn';
+    el.textContent = 'Missing: ' + [...bad].join(', ');
+  }
+}
+
+setScale(0.65);
+setInterval(() => { tick++; }, 420);
+function loop() {
+  renderedStrings.length = 0;
+  Object.keys(DRAWERS).forEach(k => DRAWERS[k](CTXS[k]));
+  DRAWERS[singleScreen](CTXS.single);
+  auditGlyphs();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

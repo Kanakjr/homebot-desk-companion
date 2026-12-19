@@ -14,4 +14,5 @@ struct NowPlaying {
 struct MacStats {
   int cpu, ram, disk;  // percent
   int therm;           // macOS thermal state 0 nominal, 1 fair, 2 serious, 3 critical
+  int bright;          // main monitor brightness 0..100, -1 unknown
 };

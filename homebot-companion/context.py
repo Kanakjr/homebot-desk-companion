@@ -83,7 +83,7 @@ class ContextEngine:
 
         sp = inputs.get("spotify")
         front = (inputs.get("front_app") or "").strip()
-        if sp and sp.get("state") == "playing" and front.lower() == "spotify":
+        if sp and sp.get("state") == "playing":
             prog = round(sp["pos"] / sp["dur"], 3) if sp.get("dur") else -1.0
             return ("music", "SPOTIFY", f"{sp['title']} · {sp['artist']}"[:46], prog, sp, False, False)
 

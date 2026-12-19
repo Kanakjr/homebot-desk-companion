@@ -16,11 +16,14 @@ MAX_SESSIONS = 4
 
 
 class AgentRegistry:
-    def __init__(self, claude_dir="~/.claude"):
+    def __init__(self, claude_dir="~/.claude", gemini_dir="~/.gemini"):
         self.claude_dir = os.path.expanduser(claude_dir)
+        self.gemini_dir = os.path.expanduser(gemini_dir)
         self.sessions = {}  # session_id -> dict
         self._usage_cache = None
         self._usage_at = 0.0
+        self._gem_cache = None
+        self._gem_at = 0.0
 
     def on_hook(self, payload, now=None):
         """Ingest a Claude Code hook JSON payload. Returns optional pop-in event dict."""
@@ -31,6 +34,8 @@ class AgentRegistry:
         ev = str(payload.get("hook_event_name") or "")
         cwd = str(payload.get("cwd") or "")
         repo = os.path.basename(cwd.rstrip("/"))[:24] if cwd else "claude"
+        prov_raw = str(payload.get("provider") or "").lower()
+        provider = "gemini" if (prov_raw == "gemini" or "gemini" in sid.lower()) else "claude"
 
         if ev == "SessionEnd":
             self.sessions.pop(sid, None)
@@ -40,12 +45,14 @@ class AgentRegistry:
             "id": sid,
             "repo": repo,
             "cwd": cwd,
+            "provider": provider,
             "task": f"{repo} working",
             "step": "Starting",
             "state": "working",
             "since": int(now),
             "updated": now,
         }
+        cur["provider"] = provider
         if repo:
             cur["repo"] = repo
         if cwd:
@@ -156,6 +163,31 @@ class AgentRegistry:
         self._usage_cache = {"pct": pct, "resets_in_min": resets_in}
         return self._usage_cache
 
+    def estimate_gemini_usage(self, now=None):
+        """Lightweight 5h Gemini/Antigravity activity estimate from local transcripts (cached 60s)."""
+        now = time.time() if now is None else now
+        if self._gem_cache is not None and (now - self._gem_at) < 60:
+            return self._gem_cache
+        self._gem_at = now
+        cutoff = now - 5 * 3600
+        pattern = os.path.join(self.gemini_dir, "antigravity", "brain", "*", ".system_generated", "logs", "transcript.jsonl")
+        total_lines = 0
+        for path in glob.glob(pattern):
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    continue
+                with open(path, "rb") as f:
+                    total_lines += sum(1 for _ in f)
+            except OSError:
+                continue
+        if total_lines <= 0:
+            self._gem_cache = None
+            return None
+        # Conservative heuristic: 400 transcript steps / 5h window = 100%
+        pct = int(min(100, round(total_lines * 100 / 400)))
+        self._gem_cache = {"pct": pct}
+        return self._gem_cache
+
     def to_message(self, now=None):
         now = time.time() if now is None else now
         self.prune(now)
@@ -166,6 +198,7 @@ class AgentRegistry:
                 {
                     "id": s["id"],
                     "repo": s["repo"],
+                    "provider": s.get("provider", "claude"),
                     "task": s["task"],
                     "step": s["step"],
                     "state": s["state"],
@@ -177,6 +210,9 @@ class AgentRegistry:
         usage = self.estimate_usage(now)
         if usage:
             msg["usage"] = usage
+        gem = self.estimate_gemini_usage(now)
+        if gem:
+            msg["gemini_usage"] = gem
         return msg
 
     def focus_session(self, session_id):

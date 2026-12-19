@@ -26,6 +26,7 @@ enum AgentRunState : uint8_t {
 struct AgentInfo {
   char id[40];
   char repo[24];
+  char provider[10];  // "claude" | "gemini"
   char task[40];
   char step[40];
   AgentRunState state;
@@ -35,8 +36,9 @@ struct AgentInfo {
 struct AgentsState {
   AgentInfo sessions[4];
   int count;
-  int usage_pct;      // -1 unknown
-  int resets_in_min;  // -1 unknown
+  int usage_pct;         // Claude 5h estimate, -1 unknown
+  int resets_in_min;     // -1 unknown
+  int gemini_usage_pct;  // Gemini 5h activity estimate, -1 unknown
 };
 
 struct PopinEvent {
