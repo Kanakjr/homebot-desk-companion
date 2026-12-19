@@ -190,9 +190,9 @@ or as a double. Our own rules got 9 of 10 on the same kind of tap, from the raw 
   the sensor running fast beside it, are what stopped them.
 - The code is parked on the `experiment/board-taps` branch, with the diagnostics (touch error codes,
   a 2 s back-off, serial soak commands) and the tap-detector probe.
-- Not tried: slowing the shared bus from 400 kHz to 100 kHz, and the I2C glitch filter that
-  muse-gadget-sdk turns on. Either might make the touch chip more tolerant; both would need the same
-  soak tests.
+- Tried since: the I2C glitch filter that muse-gadget-sdk turns on. It shipped (it does no harm), but
+  touch dropouts stayed at the 2.4 rate (3 in 16 minutes), so it isn't a fix for fast sensor reads.
+- Not tried: slowing the shared bus from 400 kHz to 100 kHz.
 
 ## Reproduce it
 

@@ -28,6 +28,7 @@ what didn't work, and the numbers along the way. It's kept up to date as the pro
 | Dec 19 | Security review before going public: a cross-site request hole on the settings page, fixed | "Write-only secrets" means nothing if any web page can change where they're sent |
 | Dec 19 | Tap gestures from the motion sensor: one recorded session, 25/30 classified, zero false triggers | Record first, then design: my knocks always come in twos |
 | Dec 20 | Tap gestures on the board: they worked, and knocked out the touch screen. Not shipped | Shared wires are a shared budget. A clean study doesn't mean the hardware can afford it |
+| Dec 20 | Night panel sleep (the AMOLED really off after 10 min untouched at night) and the I2C glitch filter, both borrowed from another project's board support | Read other people's code for your board: the useful bits are small |
 
 ---
 
@@ -226,6 +227,12 @@ matters more than taps, so taps were parked on a branch.
 
 What I'd tell myself: **test the whole board under the new load before polishing the feature.** The
 first 40 seconds of the board test looked perfect.
+
+Reading another project's support for this same board ([muse-gadget-sdk #247](https://github.com/facebookincubator/muse-gadget-sdk/pull/247))
+paid off in two small ways: **night panel sleep** (always on by day; from 23:00 the panel itself sleeps
+after 10 minutes untouched, never during a film or while an agent waits, and a touch only wakes it)
+and the **I2C glitch filter** on the shared bus. Its real-time clock was skipped: with no battery it
+forgets the time whenever USB does.
 
 ---
 
