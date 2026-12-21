@@ -214,6 +214,11 @@ static void scenario(const char *name) {
     strlcpy(m.title, "Blinding Lights", sizeof m.title);
     strlcpy(m.artist, "The Weeknd", sizeof m.artist);
     m.volume = 0.42f;
+    HbMedia &m2 = s.media[s.media_count++];  // a second player, so the source pill has something to switch to
+    strlcpy(m2.id, "media_player.living_room", sizeof m2.id);
+    strlcpy(m2.name, "Living Room Speaker", sizeof m2.name);
+    strlcpy(m2.state, "paused", sizeof m2.state);
+    m2.volume = 0.30f;
     strlcpy(s.printer_status, "printing", sizeof s.printer_status);
     s.printer_progress = 42, s.printer_remaining = 72, s.nozzle_temp = 220, s.bed_temp = 60;
     s.net_clients = 16, s.net_down = 491, s.net_up = 197;

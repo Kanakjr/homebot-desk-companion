@@ -53,28 +53,36 @@ void watch_eq_set_colors(uint32_t a, uint32_t b) {
   if (s_eq_cv) lv_obj_invalidate(s_eq_cv);
 }
 
+#define EQ_BARS 28
+static float eq_deg(int i) { return (float)i * (360.0f / EQ_BARS) - 90.0f; }
+static bool eq_gap(float deg) { return deg > 68.0f && deg < 112.0f; }  // clear cutout for the bottom MUSIC label
+static int eq_height(int i, uint8_t tick, bool playing) {  // lit blocks, 1..3
+  if (!playing) return 1;
+  const float wave = 0.5f + 0.5f * sinf((float)tick * 0.7f + (float)i * 0.65f);
+  return 1 + (int)(wave * 2.8f);
+}
+static lv_area_t eq_block(lv_point_t c, float deg, int k) {
+  const float rad = deg * 0.01745329f, r = 172.0f + (float)k * 12.0f;
+  const int16_t x = (int16_t)(c.x + cosf(rad) * r), y = (int16_t)(c.y + sinf(rad) * r);
+  return {(lv_coord_t)(x - 4), (lv_coord_t)(y - 4), (lv_coord_t)(x + 4), (lv_coord_t)(y + 4)};
+}
+
 static void eq_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   lv_obj_t *o = lv_event_get_target(e);
   const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  const int bars = 28;
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   dsc.radius = 0;
-  for (int i = 0; i < bars; i++) {
-    float deg = (float)i * (360.0f / bars) - 90.0f;
-    if (deg > 68.0f && deg < 112.0f) continue;  // leave clear cutout for bottom MUSIC label
-    float rad = deg * 0.01745329f;
-    float wave = 0.5f + 0.5f * sinf((float)s_eq_tick * 0.7f + (float)i * 0.65f);
-    int h = s_eq_playing ? (1 + (int)(wave * 2.8f)) : 1;
+  for (int i = 0; i < EQ_BARS; i++) {
+    const float deg = eq_deg(i);
+    if (eq_gap(deg)) continue;
+    const int h = eq_height(i, s_eq_tick, s_eq_playing);
     uint32_t col = s_eq_a ? ((i & 1) ? s_eq_b : s_eq_a) : (i < 16) ? 0x5fd4e6 : ((i & 1) ? 0xa78bfa : 0x34d399);
     for (int k = 0; k < h; k++) {
-      float r = 172.0f + (float)k * 12.0f;
-      int16_t x = (int16_t)(c.x + cosf(rad) * r);
-      int16_t y = (int16_t)(c.y + sinf(rad) * r);
       dsc.bg_color = lv_color_hex(col);
       dsc.bg_opa = (lv_opa_t)(s_eq_playing ? (95 + k * 55) : 55);
-      lv_area_t a = {(lv_coord_t)(x - 4), (lv_coord_t)(y - 4), (lv_coord_t)(x + 4), (lv_coord_t)(y + 4)};
+      const lv_area_t a = eq_block(c, deg, k);
       lv_draw_rect(ctx, &dsc, &a);
     }
   }
@@ -89,9 +97,27 @@ void watch_eq_build(lv_obj_t *parent) {
 }
 
 void watch_eq_tick(bool playing) {
+  const uint8_t was = s_eq_tick++;
+  const bool was_playing = s_eq_playing;
   s_eq_playing = playing;
-  s_eq_tick++;
-  if (s_eq_cv) lv_obj_invalidate(s_eq_cv);
+  if (!s_eq_cv) return;
+  if (playing != was_playing) {  // the opacity of every block changes too
+    lv_obj_invalidate(s_eq_cv);
+    return;
+  }
+  // Repaint only the blocks that switched on or off. One area per bar: at most 25, under LVGL's
+  // 32-area list (past that it falls back to the whole screen, which is what this avoids).
+  const lv_point_t c = {(lv_coord_t)(s_eq_cv->coords.x1 + CX), (lv_coord_t)(s_eq_cv->coords.y1 + CY)};
+  for (int i = 0; i < EQ_BARS; i++) {
+    const float deg = eq_deg(i);
+    if (eq_gap(deg)) continue;
+    const int h0 = eq_height(i, was, playing), h1 = eq_height(i, s_eq_tick, playing);
+    if (h0 == h1) continue;
+    lv_area_t a = eq_block(c, deg, LV_MIN(h0, h1));
+    const lv_area_t b = eq_block(c, deg, LV_MAX(h0, h1) - 1);
+    _lv_area_join(&a, &a, &b);
+    lv_obj_invalidate_area(s_eq_cv, &a);
+  }
 }
 
 // ======================================================================

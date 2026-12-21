@@ -133,8 +133,9 @@ Following the owner's input: the scenes (WORK / MOVIE / SLEEP / AIR) weren't bei
 |---|---|---|---|---|
 | ![](after/08_controls_light.png) | ![](after/08_controls_plugs.png) | ![](after/08_controls_air.png) | ![](after/07b_hold_ring.png) | ![](after/08b_music_theme_warm.png) |
 
-Still failing: the Spotify source chip (9.5 × 3.6 mm), the three Crew rows (5.1 mm tall), and the
-Music idle redraw (about 4 full screens per second, from the EQ).
+Fixed on 2026-12-21, so the suite now has no findings: the source chip has a 7 mm tall touch box
+(the pill looks the same), the three Crew rows are 7 mm tall and sit edge to edge, and the EQ repaints
+only the blocks that change (Music's idle redraw went from 4.5 full screens per second to 0.1).
 
 ## Navigation as it actually behaves
 

@@ -281,6 +281,25 @@ def run(url, out):
     e.cmd("swipe %d %d %d %d" % SW["right"])  # Music
     e.cmd("ff 300")
     e.shot("03_music", "Music card")
+    # the source pill: drawn whole, a 7 mm touch box, and it really switches the player
+    def pill_w():
+        img = frame_image(e)
+        lo = hi = 233  # walk out from the middle: the ring and EQ are lit on this row too
+        while lo > 0 and max(img.getpixel((lo - 1, 121))) > 10: lo -= 1
+        while hi < W - 1 and max(img.getpixel((hi + 1, 121))) > 10: hi += 1
+        return hi - lo + 1
+    w1 = pill_w()
+    e.cmd("tap 233 170"); e.cmd("ff 300")  # near the bottom of the touch box, below the pill itself
+    w2 = pill_w()
+    e.shot("03_music_source2", "Source pill switched to the second player")
+    e.check("app Music: the source pill is drawn whole for short and long names", w1 >= 106 and w2 >= 180,
+            f"{w1} px, then {w2} px wide", "major")
+    mark = e.log_mark()
+    e.cmd("tap 233 271"); e.cmd("ff 300"); time.sleep(0.2)
+    fx = e.fx_since(mark)
+    e.check("app Music: tapping the source pill switches the player", any("living_room" in f for f in fx), f"FX {fx}", "major")
+    e.cmd("ff 5000")
+    e.cmd("tap 233 121"); e.cmd("scenario home"); e.cmd("ff 300")  # back to Spotify, playing
     # a vertical scroll-like drag in the middle of Music
     e.cmd("swipe 233 290 233 235 200")
     e.cmd("ff 300")

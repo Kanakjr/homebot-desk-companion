@@ -29,6 +29,7 @@ what didn't work, and the numbers along the way. It's kept up to date as the pro
 | Dec 19 | Tap gestures from the motion sensor: one recorded session, 25/30 classified, zero false triggers | Record first, then design: my knocks always come in twos |
 | Dec 20 | Tap gestures on the board: they worked, and knocked out the touch screen. Not shipped | Shared wires are a shared budget. A clean study doesn't mean the hardware can afford it |
 | Dec 20 | Night panel sleep (the AMOLED really off after 10 min untouched at night) and the I2C glitch filter, both borrowed from another project's board support | Read other people's code for your board: the useful bits are small |
+| Dec 21 | The last 5 failing UX checks fixed: finger-sized Crew rows and source pill, and an equaliser that repaints only the blocks that change (4.5 full screens a second down to 0.1) | Green checks aren't proof. All of them passed while my fix was clipping the pill; the screenshot showed it |
 
 ---
 
@@ -257,7 +258,7 @@ forgets the time whenever USB does.
 | Screen | 466×466 round AMOLED, ~36 mm across (1 mm ≈ 12.8 px) |
 | Firmware | ~2.1 MB of a 3 MB app slot (66%) |
 | Full-frame push | ~32 ms; typical animated frame 3–6 ms (small areas) |
-| UX checks | 82, 5 failing (minor, known) |
+| UX checks | 86, none failing |
 | Motion stream | 502 samples/s, ~0.002 g resting noise |
 | Tap study | weakest tap 0.30 g vs worst noise 0.15 g; 25/30 classified; 0 false triggers |
 | Touch dropouts (5 min, hands-off) | 1 on 2.4; 17 with 500 Hz sensor reads; 3 with the sensor's tap detector |

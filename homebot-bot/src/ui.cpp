@@ -1163,17 +1163,25 @@ static void md_apply_pending() {
   }
 }
 
+// As wide as the name, up to 150 px. A label that sizes itself never shows its dots.
+static void md_set_src(const char *name) {
+  lv_point_t sz;
+  lv_txt_get_size(&sz, name, F_S, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_obj_set_width(md_src, LV_MIN(sz.x, 150));
+  lv_label_set_text(md_src, name);
+}
+
 static void render_music() {
   HbMedia *m = media_sel();
   if (!m) {
-    lv_label_set_text(md_src, "No players");
+    md_set_src("No players");
     lv_label_set_text(md_title, "Nothing to play");
     lv_label_set_text(md_artist, "");
     dial_set(md_dial, 0, false);
     return;
   }
   const bool playing = !strcmp(m->state, "playing");
-  lv_label_set_text(md_src, m->name);
+  md_set_src(m->name);
   lv_label_set_text(md_title, m->title[0] ? m->title : (playing ? "Playing" : "Not playing"));
   lv_label_set_text(md_artist, m->artist);
   lv_label_set_text(md_play_icon, playing ? ICON_PAUSE : ICON_PLAY);
@@ -1232,6 +1240,14 @@ static void md_src_cb(lv_event_t *) {
   render_music();
 }
 
+// The pill is 34 px tall: its touch box is taller, and shows the press on the pill.
+static void md_src_press_cb(lv_event_t *e) {
+  lv_obj_t *chip = lv_obj_get_child(lv_event_get_target(e), 0);
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) lv_obj_add_state(chip, LV_STATE_PRESSED);
+  else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) lv_obj_clear_state(chip, LV_STATE_PRESSED);
+}
+
 static void md_dial_cb(int v, bool done) {
   lv_label_set_text_fmt(md_vol, "Volume %d%%", v);
   if (!done) return;
@@ -1260,11 +1276,23 @@ void ui_on_theme(uint32_t accent, uint32_t accent2, bool set) {
 
 static void build_music(lv_obj_t *t) {
   dial_build(md_dial, t, C_CYAN, md_dial_cb);
-  lv_obj_t *src = mk_chip(t, ICON_SPEAKER, C_CYAN, "", &md_src, md_src_cb, nullptr);
+  // Touch box 90 px (7 mm) tall, no wider than the pill and reaching down rather than up, so the
+  // volume ring above keeps its touches (an ext_click_area would grow over it on all sides).
+  lv_obj_t *hit = mk_blank(t);
+  lv_obj_set_size(hit, LV_SIZE_CONTENT, 90);
+  lv_obj_set_style_min_width(hit, 90, 0);
+  lv_obj_align(hit, LV_ALIGN_CENTER, 0, -100);
+  lv_obj_set_flex_flow(hit, LV_FLEX_FLOW_ROW);  // flex, so the box follows the pill as its text changes
+  lv_obj_set_flex_align(hit, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_top(hit, 16, 0);
+  lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hit, md_src_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_event_cb(hit, md_src_press_cb, LV_EVENT_ALL, nullptr);
+  lv_obj_t *src = mk_chip(hit, ICON_SPEAKER, C_CYAN, "", &md_src, nullptr, nullptr);
+  lv_obj_set_style_bg_color(src, C_CARD_HI, LV_STATE_PRESSED);
   md_src_icon = lv_obj_get_child(src, 0);
-  lv_obj_set_style_max_width(md_src, 150, 0);
   lv_label_set_long_mode(md_src, LV_LABEL_LONG_DOT);
-  lv_obj_align(src, LV_ALIGN_CENTER, 0, -112);
+  lv_obj_set_height(md_src, lv_font_get_line_height(F_S));
 
   md_title = mk_label(t, "", F_L, C_TEXT);
   lv_obj_set_width(md_title, 280);
@@ -1974,8 +2002,8 @@ static void cr_draw_cb(lv_event_t *e) {
   pixel_arc_draw(ctx, c, 212, 10, -80, 80, lv_color_hex(0x22242c), 180);
   if (gem_pct > 0) pixel_arc_draw(ctx, c, 212, 10, -80, -80 + (160 * gem_pct) / 100, lv_color_hex(0x60a5fa), LV_OPA_COVER);
   // Dashed pixel row dividers
-  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y - 36, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
-  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y + 48, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
+  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y - 38, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
+  pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y + 52, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
 }
 
 static void cr_cat_draw_cb(lv_event_t *e) {
@@ -2058,10 +2086,10 @@ static void build_crew(lv_obj_t *t) {
   cr_gem_lbl = mk_label(t, "GEM --", F_S, lv_color_hex(0x60a5fa));
   lv_obj_align(cr_gem_lbl, LV_ALIGN_CENTER, 68, -142);
 
-  static const int16_t RY[3] = {-76, 8, 92};
+  static const int16_t RY[3] = {-82, 8, 98};  // edge to edge
   for (int i = 0; i < 3; i++) {
     cr_row[i] = mk_blank(t);
-    lv_obj_set_size(cr_row[i], 308, 66);
+    lv_obj_set_size(cr_row[i], 308, 90);  // 7 mm tall
     lv_obj_align(cr_row[i], LV_ALIGN_CENTER, 0, RY[i]);
     lv_obj_add_flag(cr_row[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(cr_row[i], cr_row_tap_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
