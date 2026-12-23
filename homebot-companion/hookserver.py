@@ -99,7 +99,7 @@ load();
 
 
 class HookServer:
-    def __init__(self, port, token, on_claude, on_build, get_state, tile_api=None, on_limits=None):
+    def __init__(self, port, token, on_claude, on_build, get_state, tile_api=None, on_limits=None, on_voice=None):
         self.port = port
         self.token = token
         self.on_claude = on_claude
@@ -107,6 +107,7 @@ class HookServer:
         self.get_state = get_state
         self.tile_api = tile_api  # dict of handlers: list, toggle, move, settings
         self.on_limits = on_limits
+        self.on_voice = on_voice
         self.server = None
 
     async def start(self):
@@ -175,6 +176,9 @@ class HookServer:
                 return await self._send(writer, "204 No Content")
             if method == "POST" and path == "/limits" and self.on_limits:
                 await self.on_limits(payload)
+                return await self._send(writer, "204 No Content")
+            if method == "POST" and path == "/voice" and self.on_voice:
+                await self.on_voice(payload)
                 return await self._send(writer, "204 No Content")
             if method == "POST" and path == "/build":
                 await self.on_build(payload)

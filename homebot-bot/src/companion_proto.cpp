@@ -177,6 +177,10 @@ void companion_handle_line(const char *line) {
       td.colors[i] = parse_hex(cols[i], 0xf2994a);
     }
     UI_CALL(ui_on_tile(td));
+  } else if (!strcmp(t, "voice")) {
+    // {"t":"voice","state":"wake"|"listening"|"thinking"|"speaking"|"idle"}
+    const char *state = doc["state"] | "idle";
+    UI_CALL(ui_on_voice(state));
   } else if (!strcmp(t, "mood")) {
     // reserved: superseded by v2 event
   }

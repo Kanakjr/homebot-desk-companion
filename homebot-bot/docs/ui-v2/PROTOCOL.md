@@ -42,6 +42,7 @@ v2 bumps `fw` (e.g. `homebot-bot ui-v2 1`) so the hub can log which UI a board r
 | `context` | on change (after the engine's hold time) and once on connect | `face` (`orbit|build|film|music|meet|crew|morning|night`), `app` (label, upper-case for display, e.g. `XCODE`), `progress` (0..1 or -1 = day progress), `line` (one line of text), `accent` (`#rrggbb`), `payload` (object, per face, see below), `pin` (bool, true for rule 2) | v2 |
 | `agents` | on change + every 8 s | see **Agents** below. Always under 1,400 bytes: the board drops a line over 1,536 whole | 2.5 |
 | `event` | when a trigger fires (the hub rate-limits) | `kind` (`agent_waiting|agent_done|recap|build_done|build_fail|door|hot|ram|stretch|film_end|usage`), `text` (≤ 60 chars), `mood` (`happy|surprised|worried`), `target` (face to open on tap, e.g. `crew`), optional `id` (session id) | v2 |
+| `voice` | a voice assistant on the Mac changes state (and every 10 s while active) | `state` (`wake|listening|thinking|speaking|idle`); the board hides the screen after 30 s of silence | voice |
 
 ### Agents (2.5)
 

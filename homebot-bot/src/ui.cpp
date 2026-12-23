@@ -24,6 +24,7 @@
 #include "companion.h"
 #include "ctx_types.h"
 #include "chonk_popin.h"
+#include "voice_face.h"
 #include "provision.h"
 #include "hold_confirm.h"
 #include "pixel_ui.h"
@@ -2879,6 +2880,11 @@ static void popin_tapped(const PopinEvent &ev) {
 void ui_on_event(const PopinEvent &ev) {
   uint32_t col = s_ctx.accent ? s_ctx.accent : 0xe07a5f;
   chonk_popin_show(ev, col);
+}
+
+void ui_on_voice(const char *state) {
+  voice_face_show(state);
+  if (voice_face_visible()) lv_disp_trig_activity(nullptr);  // wake a sleeping panel
 }
 
 void ui_on_tiles_meta(int count) {

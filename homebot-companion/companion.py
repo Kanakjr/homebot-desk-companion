@@ -17,6 +17,8 @@ needs HomeBot's all-powerful API key for movie mode.
                   {"t": "mood", "mood", "hold"}, {"t": "ping"},
                   {"t": "sys", "cpu", "ram", "disk", "therm"} every 5 s (Mac health, for the board's rings),
                   {"t": "theme", "accent", "accent2"} on a new Spotify cover (theme.py; accent null = default)
+                  {"t": "voice", "state": "wake" | "listening" | "thinking" | "speaking" | "idle"}
+                     (a voice assistant on this Mac posts it to the localhost hook server: POST /voice {"state"})
   board -> hub    {"t": "cmd", "a": "toggle" | "play" | "pause" | "seek" | "seek_rel" | "vol" | "next" | "subs", "v": n}
                   {"t": "amb", "preset": "movie" | "pause" | "bright" | "off"}, {"t": "event", "e": "pet"},
                   {"t": "pong"}
@@ -59,6 +61,7 @@ from stats import SysStats as ExtendedSysStats
 log = logging.getLogger("companion")
 
 MAX_LINE = 8192
+VOICE_STATES = ("wake", "listening", "thinking", "speaking", "idle")
 PING_S = 15
 DEAD_S = 45
 TICK_S = 5
@@ -637,6 +640,11 @@ class Hub:
         if self.agents.set_limits(payload):
             await self.broadcast_boards(self.agents.to_message())
 
+    async def on_voice(self, payload):
+        """What a voice assistant on this Mac is doing, for the board to show. Unknown states are dropped."""
+        if payload.get("state") in VOICE_STATES:
+            await self.broadcast_boards({"t": "voice", "state": payload["state"]})
+
     async def on_build_hook(self, payload):
         ev = self.ctx_engine.on_build(payload)
         await self.refresh_context()
@@ -735,7 +743,7 @@ class Hub:
         self.server = await asyncio.start_server(self.handle, self.cfg.bind, self.cfg.port, limit=MAX_LINE * 2)
         self.hook_server = HookServer(
             self.cfg.hook_port, self.cfg.hook_token, self.on_claude_hook, self.on_build_hook,
-            self.debug_state, self.tile_api_handlers(), self.on_limits
+            self.debug_state, self.tile_api_handlers(), self.on_limits, self.on_voice
         )
         await self.hook_server.start()
         log.info("listening on %s:%d, ambience %s", self.cfg.bind, self.cfg.port,

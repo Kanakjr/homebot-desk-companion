@@ -20,6 +20,7 @@ void ui_on_sys(const MacStats &m);  // Mac health from the companion link
 void ui_on_context(const ContextState &ctx);
 void ui_on_agents(const AgentsState &ag);
 void ui_on_event(const PopinEvent &ev);
+void ui_on_voice(const char *state);  // the Mac's voice assistant: wake | listening | thinking | speaking | idle
 void ui_on_tiles_meta(int count);
 void ui_on_theme(uint32_t accent, uint32_t accent2, bool set);  // album-art accent for Music (set=false: default)
 void ui_on_tile(const TileData &tile);

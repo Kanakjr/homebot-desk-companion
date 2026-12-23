@@ -341,6 +341,17 @@ int main() {
 
   // UI v2 Pixel-Block screens preview
   chonk_popin_dismiss();
+
+  // Voice assistant states (over whatever screen is open)
+  for (const char *st : {"listening", "thinking", "speaking"}) {
+    ui_on_voice(st);
+    pump(400);
+    char name[32];
+    snprintf(name, sizeof name, "v_%s", st);
+    dump_now(name);
+  }
+  ui_on_voice("idle");
+  pump(100);
   AgentsState ag{};
   ag.count = 3;
   ag.five_pct = 42, ag.five_reset_min = 95, ag.week_pct = 18, ag.week_reset_min = 5000;

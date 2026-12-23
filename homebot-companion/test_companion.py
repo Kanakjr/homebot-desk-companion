@@ -99,6 +99,13 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.hub.ambience.history,
                          [("movie", True), ("pause", True), ("movie", True), ("bright", True)])
 
+    async def test_voice_state_reaches_the_board_and_junk_does_not(self):
+        board = await self.connect("board", "b-tok")
+        await board.recv("np")                      # connected and registered
+        await self.hub.on_voice({"state": "rm -rf"})
+        await self.hub.on_voice({"state": "listening", "extra": 1})
+        self.assertEqual(await board.recv("voice"), {"t": "voice", "state": "listening"})
+
     async def test_cinema_leaving_means_idle(self):
         board = await self.connect("board", "b-tok")
         await board.recv("np")
