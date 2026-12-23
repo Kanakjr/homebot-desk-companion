@@ -631,6 +631,54 @@ def run(url, out):
     e.check("needs-you: tapping the 'wants input' pop-in focuses that session too",
             any('"focus_session"' in f and '"s1"' in f for f in fx), f"FX {fx}", "major")
     e.cmd("ff 800")
+    # ---------- Agents 2.0: results, today's recap, real limits ----------
+    ROW = {0: "tap 233 151", 1: "tap 233 241", 2: "tap 233 331"}
+    def crew(fix="agents"):
+        e.fixture(fix); e.home(); e.cmd("goto 5"); e.cmd("ff 300")
+    def view():
+        st = e.state()
+        return st["screen"], st["crew_view"]
+    crew(); e.shot("12_agents_list", "agents: needs you first, results, today, real limits")
+    fx = fx_of(ROW[0])
+    e.check("agents: one tap on a waiting row still focuses it", any('"focus_session"' in f and '"s1"' in f for f in fx)
+            and view() == (5, 0), f"FX {fx} view {view()}", "critical")
+    fx = fx_of(ROW[2])
+    e.check("agents: tapping a finished row shows what it did and sends nothing", view() == (5, 1) and not fx, f"{view()} FX {fx}", "critical")
+    e.cmd("ff 3500"); e.shot("12_agents_result", "what a finished agent did")
+    n = e.stale_px()
+    e.check("redraw: the result page matches a full redraw", n < 200, f"{n} stale px", "major")
+    _, small = audit_targets(e, "CREW_RESULT")
+    e.check("agents: every target on the result page is finger-sized", not small, str(small)[:200], "major")
+    fx = fx_of("tap 233 363")
+    e.check("agents: 'Open on Mac' focuses that session, and only that", len(fx) == 1 and '"focus_session"' in fx[0] and '"s2"' in fx[0],
+            f"FX {fx}", "critical")
+    e.cmd("button short"); e.cmd("ff 300")
+    e.check("agents: BOOT goes from a result back to the list", view() == (5, 0), str(view()), "major")
+    e.cmd(ROW[2]); e.cmd("ff 200"); e.cmd("swipe %d %d %d %d" % SW["left"]); e.cmd("ff 300")
+    v1 = view(); e.cmd("swipe %d %d %d %d" % SW["left"]); e.cmd("ff 300")
+    e.check("agents: a swipe goes back one level, the next one home", v1 == (5, 0) and view()[0] == HOME, f"{v1} then {view()}", "major")
+    crew(); fx = fx_of("tap 233 80")
+    e.check("agents: tapping the header opens today's recap", view() == (5, 2) and not fx, f"{view()} FX {fx}", "major")
+    e.cmd("ff 300"); e.shot("12_agents_today", "today's recap with the 24 h ring")
+    n = e.stale_px()
+    e.check("redraw: today's recap matches a full redraw", n < 200, f"{n} stale px", "major")
+    e.cmd("tap 233 300"); e.cmd("ff 200")
+    e.check("agents: a tap leaves the recap", view() == (5, 0), str(view()), "minor")
+    e.cmd(ROW[2]); e.cmd("ff 200"); e.fixture("agents_long"); e.cmd("ff 300"); time.sleep(0.2)
+    e.check("agents: a result whose session is gone falls back to the list", view() == (5, 0), str(view()), "critical")
+    e.shot("12_agents_no_limits", "no real limits known: the 24 h ring instead of invented percentages")
+    crew("agents_old_hub")
+    e.check("agents: an older hub (no results, no totals) still works", view() == (5, 0) and not fx_of("tap 233 80") and view() == (5, 0), str(view()), "major")
+    for pop, want in (("popin_done", (5, 1)), ("popin_recap", (5, 2))):
+        e.fixture("agents"); e.home(); e.fixture(pop); e.cmd("ff 600"); fx = fx_of("tap 233 357")
+        e.check(f"agents: tapping the {pop[6:]} pop-in opens it, no focus", view() == want and not any("focus" in f for f in fx),
+                f"{view()} FX {fx}", "major")
+    crew(); e.cmd("ff 120000"); e.fixture("agents_long"); e.cmd("ff 20000")
+    s1 = view(); e.cmd("ff 45000")
+    e.check("dwell: when the last agent finishes, Agents stays a minute to read it, then goes home",
+            s1 == (5, 0) and view()[0] == HOME, f"after 20 s {s1}, after 65 s {view()}", "major")
+    e.fixture("limit_hit"); e.home(); e.cmd("ff 600"); e.shot("12_limit_hit", "home when the 5-hour limit is used up")
+    e.fixture("agents"); e.cmd("ff 300")
     # ---------- setup: overlay, BOOT 5 s, demo data ----------
     e.cmd("setup_screen show")
     e.shot("11_setup_screen", "setup: join the board's Wi-Fi by QR, then open the page")

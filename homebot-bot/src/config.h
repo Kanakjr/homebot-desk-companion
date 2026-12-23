@@ -38,7 +38,7 @@ static const WifiCredential WIFI_NETWORKS[] __attribute__((unused)) = {};
 #endif
 
 // Firmware version: shown on the settings page, sent to Improv and the companion, matched by the web flasher.
-#define HB_FW_VERSION "2.4.0"
+#define HB_FW_VERSION "2.5.0"
 
 // Session id for /api/chat so the bot's conversation stays separate from the dashboard's.
 #define HB_CHAT_SESSION "homebot-bot"

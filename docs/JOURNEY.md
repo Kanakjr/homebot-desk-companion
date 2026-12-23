@@ -30,6 +30,7 @@ what didn't work, and the numbers along the way. It's kept up to date as the pro
 | Dec 20 | Tap gestures on the board: they worked, and knocked out the touch screen. Not shipped | Shared wires are a shared budget. A clean study doesn't mean the hardware can afford it |
 | Dec 20 | Night panel sleep (the AMOLED really off after 10 min untouched at night) and the I2C glitch filter, both borrowed from another project's board support | Read other people's code for your board: the useful bits are small |
 | Dec 21 | The last 5 failing UX checks fixed: finger-sized Crew rows and source pill, and an equaliser that repaints only the blocks that change (4.5 full screens a second down to 0.1) | Green checks aren't proof. All of them passed while my fix was clipping the pill; the screenshot showed it |
+| Dec 23 | 2.5, Agents 2.0: what each agent did, today's recap, and limits only when they're real | The old "42% used" arc was a guess against a number I made up. A blank is better than a confident wrong answer |
 
 ---
 
@@ -235,6 +236,21 @@ after 10 minutes untouched, never during a film or while an agent waits, and a t
 and the **I2C glitch filter** on the shared bus. Its real-time clock was skipped: with no battery it
 forgets the time whenever USB does.
 
+## 10. Agents 2.0 (2.5)
+
+The agents screen could tell me *that* an agent finished, not *what it did*. So I still had to go and find the window to know.
+
+![The list, one agent's result, and today's recap](journey/agents-2.png)
+
+- **What it did.** Claude Code's Stop hook already carries the agent's final message, and agents open with the outcome, so the first
+  sentence or two is the summary. No second AI needed. Keys, addresses, links and folder paths are stripped on the Mac first.
+- **Today.** Runs, agent time, commits and files, with the 24 hours of the day around the rim. It pops up once in the evening.
+- **Real limits or nothing.** The two arcs I had been looking at for days were token counts divided by a cap I had invented. Claude Code
+  hands the true figures to a status line, not to hooks, so they show when one is set up. Otherwise the rim shows the day.
+
+Two bugs turned up on the way. The board throws away any message over 1,536 bytes, so four long results would have blanked the
+whole screen. And the hook script cut its input at 64 KB, so every time an agent wrote a big file, the update was lost.
+
 ---
 
 ## How it was built
@@ -258,7 +274,7 @@ forgets the time whenever USB does.
 | Screen | 466×466 round AMOLED, ~36 mm across (1 mm ≈ 12.8 px) |
 | Firmware | ~2.1 MB of a 3 MB app slot (66%) |
 | Full-frame push | ~32 ms; typical animated frame 3–6 ms (small areas) |
-| UX checks | 86, none failing |
+| UX checks | 101, none failing |
 | Motion stream | 502 samples/s, ~0.002 g resting noise |
 | Tap study | weakest tap 0.30 g vs worst noise 0.15 g; 25/30 classified; 0 false triggers |
 | Touch dropouts (5 min, hands-off) | 1 on 2.4; 17 with 500 Hz sensor reads; 3 with the sensor's tap detector |
@@ -266,7 +282,7 @@ forgets the time whenever USB does.
 ## For the blog post
 
 - Hero image: [`site/img/og.jpg`](../site/img/og.jpg); home evolution: [`journey/home-evolution.png`](journey/home-evolution.png).
-- Story arc: works → cute → *in the way* → design → measure → remove → let others build → security → gestures → the hardware says no.
+- Story arc: works → cute → *in the way* → design → measure → remove → let others build → security → gestures → the hardware says no → what did my agents do today?
 - Gesture graphs: [GESTURES.md](GESTURES.md) (`journey/gestures/`), redrawn by `homebot-bot/tools/gestures/figures.py`.
 - Rules: no price, don't call it a smartwatch ("a mini companion for my desk").
 - Still to capture: a short video of SKIP INTRO and the double-tap dim on the real board, a photo of

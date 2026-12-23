@@ -132,7 +132,9 @@ MacStats demo_sys(uint32_t now) {
 bool demo_agents(uint32_t now, AgentsState &out, PopinEvent *popin) {
   static int last_phase = -1;
   memset(&out, 0, sizeof out);
-  out.usage_pct = 34, out.resets_in_min = 128, out.gemini_usage_pct = -1;
+  out.five_pct = 34, out.five_reset_min = 128, out.week_pct = 18, out.week_reset_min = 5200;
+  out.today.runs = 6, out.today.mins = 134, out.today.edits = 23, out.today.commits = 9;
+  cpy(out.today.hours, sizeof out.today.hours, "000000000124310242100000");
   const uint32_t t = (now / 1000) % 120;
   const int phase = t < 60 ? 0 : t < 100 ? 1 : 2;
   AgentInfo &a = out.sessions[0];
@@ -145,12 +147,16 @@ bool demo_agents(uint32_t now, AgentsState &out, PopinEvent *popin) {
       phase == 0 ? STEPS[(t / 8) % 4] : phase == 1 ? "Needs your input" : "Finished");
   a.state = phase == 0 ? AGENT_WORKING : phase == 1 ? AGENT_WAITING : AGENT_DONE;
   a.since = now / 1000 - t;
+  a.run_s = phase == 2 ? 100 : (int)t;
+  a.ago_s = phase == 2 ? (int)t - 100 : -1;
+  a.edits = 3;
+  if (phase == 2) cpy(a.result, sizeof a.result, "Fixed the login bug and added a test for it. All 42 tests pass.");
   out.count = 1;
   bool fire = false;
   if (popin && phase != last_phase && last_phase >= 0 && phase != 0) {
     memset(popin, 0, sizeof *popin);
     cpy(popin->kind, sizeof popin->kind, phase == 1 ? "agent_waiting" : "agent_done");
-    cpy(popin->text, sizeof popin->text, phase == 1 ? "my-app needs input" : "my-app finished");
+    cpy(popin->text, sizeof popin->text, phase == 1 ? "my-app needs input" : "my-app finished \xC2\xB7 2m");
     cpy(popin->mood, sizeof popin->mood, phase == 1 ? "surprised" : "happy");
     cpy(popin->target, sizeof popin->target, "crew");
     cpy(popin->id, sizeof popin->id, a.id);

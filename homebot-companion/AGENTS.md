@@ -80,6 +80,6 @@ Run a second copy for testing without touching the live one:
 Live service runs **Watch OS 2.1 Plugin Architecture** (`~/HomeServer/Apps/homebot-companion/`, pre-watchos backups `*.pre-watchos-2026-12-19`):
 - `plugin_manager.py` auto-loads `plugins/*.py`, persists order/toggles/settings in `plugins.json` (gitignored; template `plugins.example.json`), and renders declarative JSON tiles (`tiles_meta`, `tile`) over TCP `:8345`.
 - `hookserver.py` serves localhost **Web Tile Store UI** (`http://127.0.0.1:8346/`), tile APIs (`/tiles`, `/tiles/toggle`, `/tiles/move`, `/tiles/settings`), plus token-gated `/claude`, `/build`, `/state`.
-- `agents.py` tracks live Claude Code hooks + auto-discovers active Antigravity/Gemini transcripts (`~/.gemini/antigravity/brain/*/transcript.jsonl`) and estimates both quotas (`usage` 5h/24h incl. `cache_creation_input_tokens`, `gemini_usage` 5h transcript activity).
+- `agents.py` tracks Claude Code hooks and finds active Antigravity/Gemini transcripts. `agent_text.py` turns the final message into a short redacted result, `agent_day.py` keeps today's counts (`agents_today.json`). Plan limits are real figures or missing, never estimated.
 - Built-in plugins: `room_homebot.py`, `sys_pulse.py`, `git_streak.py` (real `gh api graphql` + local git fallback), `mac_macros.py` (safe `pmset`/`caffeinate`/`osascript` controls), plus optional store tiles `printer_3d.py`, `calendar_next.py`, `health_ops.py`.
-- Tests: `/opt/homebrew/bin/python3 -m unittest -v test_companion test_v2_context test_plugins` (23/23 passing).
+- Tests: `make test` runs all five suites.

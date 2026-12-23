@@ -25,9 +25,26 @@ def read_env(path):
     return out
 
 
+KEEP = ("session_id", "hook_event_name", "cwd", "provider", "tool_name", "message", "notification_type",
+        "_term_bundle", "_term_program")
+
+
+def slim(obj):
+    """Only what the companion uses. A big Write used to be cut at 64 KB, which broke the JSON and lost the event."""
+    out = {k: obj[k] for k in KEEP if k in obj}
+    ti = obj.get("tool_input")
+    if isinstance(ti, dict):
+        out["tool_input"] = {k: str(ti[k])[:400] for k in ("file_path", "notebook_path", "command") if ti.get(k)}
+    if isinstance(obj.get("last_assistant_message"), str):
+        out["last_assistant_message"] = obj["last_assistant_message"][:4000]
+    if isinstance(obj.get("background_tasks"), list):
+        out["background_tasks"] = [{} for _ in obj["background_tasks"][:50]]  # the count is all we show
+    return out
+
+
 def main():
     try:
-        raw = sys.stdin.buffer.read(65536)
+        raw = sys.stdin.buffer.read(8 << 20)
         if not raw:
             return
         # Which app runs this session (macOS sets __CFBundleIdentifier for processes an app starts), so
@@ -37,7 +54,7 @@ def main():
             if isinstance(obj, dict):
                 obj["_term_bundle"] = os.environ.get("__CFBundleIdentifier", "")[:80]
                 obj["_term_program"] = os.environ.get("TERM_PROGRAM", "")[:40]
-                raw = json.dumps(obj).encode()
+                raw = json.dumps(slim(obj)).encode()
         except ValueError:
             pass
         env = read_env(ENV_PATH)

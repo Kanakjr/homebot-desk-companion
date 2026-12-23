@@ -31,18 +31,30 @@ struct AgentInfo {
   char step[40];
   AgentRunState state;
   uint32_t since;
+  char result[160];   // what a finished session did (one or two sentences), "" unknown
+  int run_s;          // how long the run took (done) or has taken so far, -1 unknown
+  int ago_s;          // finished this long ago, -1 unknown
+  int edits;          // files edited in this run
+  int bg;             // background tasks still running after it finished
+};
+
+// Today's totals over every session (hub: agent_day.py). runs < 0 = the hub doesn't send them.
+struct AgentsToday {
+  int runs, mins, edits;
+  int commits;        // -1 unknown
+  char hours[25];     // 24 digits, '0'..'4' = how busy that hour was
 };
 
 struct AgentsState {
   AgentInfo sessions[4];
   int count;
-  int usage_pct;         // Claude 5h estimate, -1 unknown
-  int resets_in_min;     // -1 unknown
-  int gemini_usage_pct;  // Gemini 5h activity estimate, -1 unknown
+  int five_pct, five_reset_min;  // Claude's 5-hour limit, real figures only, -1 unknown
+  int week_pct, week_reset_min;  // the weekly limit
+  AgentsToday today;
 };
 
 struct PopinEvent {
-  char kind[20];      // agent_waiting | agent_done | build_done | build_fail | hot | ram | door
+  char kind[20];      // agent_waiting | agent_done | recap | build_done | build_fail | hot | ram | door
   char text[64];
   char mood[12];      // happy | surprised | worried
   char target[12];    // face to open on tap

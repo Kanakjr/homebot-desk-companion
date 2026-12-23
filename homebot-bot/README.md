@@ -1,168 +1,59 @@
 # HomeBot Bot
 
-A round touch remote and AI assistant for HomeBot, running on the Waveshare
-ESP32-S3-Touch-AMOLED-1.43 (466x466 AMOLED, FT3168 touch, 8 MB PSRAM, 16 MB flash).
-It joins Wi-Fi, talks to the HomeBot core API on the Mac mini, and gives you lights,
-devices, scenes and a text-driven assistant on a watch-style UI.
+Firmware for a mini companion on your desk: a round 466x466 AMOLED touch screen (Waveshare ESP32-S3-Touch-AMOLED-1.43,
+8 MB PSRAM, 16 MB flash) that shows your music, lights, films, Mac and coding agents. It gets its data over Wi-Fi from the
+[Mac companion](../homebot-companion/) and, if you have one, a HomeBot server.
 
-Status: running on the board (flashed 2026-11-19; Pumpkin home screen 2026-12-17).
+To just install it, use the [web installer](https://kanakjr.github.io/homebot-desk-companion/). To work on the code, start with
+[AGENTS.md](AGENTS.md). How it got here is in [the journey](../docs/JOURNEY.md); renders of the retired first UI are in
+[docs/ui-v1/screens/](docs/ui-v1/screens/).
 
-**Working on this code?** Start with [AGENTS.md](AGENTS.md) (hardware, commands, conventions,
-safety rules). The next UI, **v2: Context deck + Orbit + Crew** (chosen 2026-12-18, not built yet),
-is specified in [docs/ui-v2/](docs/ui-v2/): [DESIGN](docs/ui-v2/DESIGN.md),
-[PLAN](docs/ui-v2/PLAN.md), [PROTOCOL](docs/ui-v2/PROTOCOL.md), [DECISIONS](docs/ui-v2/DECISIONS.md),
-[mockups](docs/ui-v2/mockups/). Renders of the current (v1) UI: [docs/ui-v1/screens/](docs/ui-v1/screens/).
+## The screens
 
-## The UI
+A pixel cat is home. Swipe to a card, and it goes back home on its own when you leave it alone.
 
-Pumpkin is the home screen. There are no pages to scroll through: you pull a screen in from
-an edge, and it goes back to Pumpkin on its own.
-
-```
-                 swipe down: Clock & news
- swipe right:          Pumpkin            swipe left:
- Lights & air     (tap = pet, hold =      Music
-                    scene wheel)
-                 swipe up: Mac rings
-```
-
-| Screen | What it does | HomeBot API |
+| From home | Screen | What it does |
 |---|---|---|
-| **Home** | Pumpkin (364 px, centred slightly low), the time at the top, and a **collar** of thin rim arcs: left amber while lights are on (length = average brightness), right cyan while music plays, bottom green when the Mac is healthy / red when it runs hot, top pale when something happened (door opened, print finished). Tap an arc to open its screen. Tap Pumpkin to pet him | `GET /api/entities` |
-| **Lights & air** (swipe right) | 300° amber dial = brightness of the selected light (drag the ring), chips to pick the light, big percent, bulb on/off button, purifier chip "Air 12 · Auto" (tap cycles auto / silent / favorite) | `/light`, `/climate` |
-| **Music** (swipe left) | Cyan dial = volume, source chip (tap to switch players), title, artist, previous / play-pause / next | `/action` |
-| **Mac rings** (swipe up) | CPU, RAM, disk and thermal state as four rings, a verdict ("All good", "Running hot", "Disk nearly full", "Memory is tight"), and a big number; tap the centre for the next metric | the HomeBot Companion's `sys` messages |
-| **Clock & news** (swipe down) | Date, big clock, temperature / humidity / air, power now, print progress ring while printing, and the latest event ("Door opened · 2 min ago" or "All quiet at home") | `GET /api/entities` |
-| **Scene wheel** (hold Pumpkin ~0.5 s) | Five segments: Movie, Chill, Focus, Sleep, All off. Slide to one (it turns orange, Pumpkin dims and looks at it), let go to run it; let go in the middle to cancel. Uses a HomeBot scene or skill whose name matches (e.g. Sleep runs "Good Night"), otherwise sets the lights directly (Movie 10%, Chill 40%, Focus 100%, Sleep off). All off turns off lights and plugs; the purifier stays on | `/api/scenes`, `/api/skills`, `/light` |
+| | **Home** | The cat changes with what's going on (coding, music, a film, a hot Mac, night). Tap it for CPU, RAM, disk and temperature |
+| Swipe up | **Agents** | Who needs you, who's working and what finished agents did. Tap a finished one for its result, tap the header for today's recap |
+| Swipe down | **Home controls** | One card per light (ring = brightness), plugs with live watts (hold to switch), air purifier |
+| Swipe right | **Music** | Play, skip, volume and an equaliser, coloured by the album art |
+| Swipe left | **Tiles** | Cards from Mac plugins, no reflashing needed |
+| By itself | **Cinema** | Opens when a film plays: progress, play/pause, volume, SKIP INTRO, NEXT EPISODE. Double-tap the cat to dim the lights to 20% and back |
 
-On any overlay, any swipe goes back to Pumpkin, and so does 12 s without a touch. A swipe that
-starts on a button never presses it. The screen stays on; from 23:00 to 06:00 it dims after a
-minute and Pumpkin sleeps until you touch him. Pumpkin is worried and looks down while the Mac
-runs hot (thermal state serious, or CPU over 92% for 15 s), and looks up when the door opens.
+**Getting back:** press BOOT, or swipe. In Music, Cinema and the light colour page swipes belong to the app, so swipe in from the left
+rim instead. Hold BOOT 0.7 s for home from anywhere, 5 s for setup. The full gesture table is in
+[docs/ux-review/README.md](docs/ux-review/README.md).
 
-Gestures are read in one place (`touch_hook` in `src/ui.cpp`), a wrapper around the touch
-driver's read callback, so it sees every sample before LVGL does.
+### Agents
 
-How controls stay fast and correct:
-- Taps update the screen immediately (optimistic state) and send an explicit target state
-  (on/off, brightness), never a blind toggle.
-- Commands jump the network queue ahead of polling. Chat and skill runs use a separate task,
-  so a slow LLM reply never delays a light.
-- While a command is in flight, and for 3 s after it succeeds, polled state for that device is
-  ignored so the UI can't flip back. If the command fails, the real state is restored with a toast.
+- **Needs you:** a pill pulses on home. One tap brings that session's window forward on the Mac.
+- **Results:** the opening sentence or two of the agent's final message, how long it took, and how many files it edited.
+- **Today:** runs, agent time, commits, files, and a 24-hour ring (midnight at the top) that is brighter in busy hours.
+- **Limits:** the rim shows your real 5-hour and weekly plan limits when the Mac knows them, never an estimate.
 
-Look and feel: true-black AMOLED background, Inter text, Material icons, one accent colour
-per page (amber lights, cyan devices, green scenes, purple assistant), press animations, and
-a toast for results. The screen dims after 30 s and goes black after 90 s. Picking the board up
-wakes it, laying it face down turns the screen off (QMI8658 accelerometer), and a touch that
-wakes a black screen is swallowed so it can't press a button.
+The board only ever brings a window forward. It can't approve or answer anything.
 
-Design references: Wear OS tiles (bezel-hugging progress rings, one main action per screen),
-watchOS Smart Stack and Live Activities (one glanceable "what matters now" item), and Home
-Assistant round knob panels.
+### How controls stay fast and correct
 
-## The Face
+- Taps update the screen at once and send an explicit target (on/off, brightness), never a blind toggle.
+- Commands jump the network queue ahead of polling. While one is in flight, and for 3 s after, polled state for that device
+  is ignored so the UI can't flip back. If it fails, the real state comes back with a message.
+- LVGL's widgets live in PSRAM (`lv_conf.h`, `LV_MEM_CUSTOM_ALLOC`), which keeps ~120 KB of internal RAM free with Wi-Fi up.
+  Socket code must not run on a PSRAM stack: lwIP asserts.
 
-`src/face.cpp` draws the face procedurally into one LVGL object, in the spirit of FluxGarage
-RoboEyes: rounded-rect eyes with a two-ring glow, black eyelid shapes cut over them for the
-moods (true black is "off" on the AMOLED), spring-smoothed shape changes, and only the changed
-part of the screen redrawn each frame (three small dirty regions, checked pixel-exact against a
-full redraw in the simulator). The animation timer pauses whenever the Face isn't showing.
+### Connecting the Mac companion
 
-**Moods:** neutral, happy (`^ ^` arches + smile), sleepy (heavy lids), worried (sad slant, blue tint),
-surprised (wide eyes, `o` mouth), curious (one eye big, one squinting), love (pink heart eyes, blush),
-dizzy (spinning spirals), asleep (closed `U` eyes with floating z's).
-
-**Living idle:** random blinks (sometimes double), little saccades, gentle breathing, and every
-10-20 s of quiet an idle act: look around, a curious squint, a yawn, a happy wiggle.
-
-**Interacting with it**
-
-| You do | It does |
-|---|---|
-| Tap | Happy "pet" bounce with blush |
-| Tap 3 times quickly | Heart eyes |
-| Touch and hold still, or drag your finger | Eyes follow your finger |
-| Press and hold | Opens the **scene wheel** (see The UI) |
-| Tilt the board | Eyes look toward the tilt, then settle back to centre after a few seconds |
-| Shake it (3+ quick jolts) | Dizzy spirals; one hard bump = surprised |
-| Lay it face down | Eyes close, screen goes off; pick it up and it wakes with a stretch and a blink |
-| Leave it alone | Drowsy at 60 s (dimmed), screen off at 5 min (control pages keep 30 s / 90 s) |
-
-**House moods** (from the entity poll; reactions fire on a *change*, never on the first poll after boot):
-
-| HomeBot state | Face |
-|---|---|
-| A door sensor goes open | Surprised + "Oh! The door opened" |
-| A light turns on | Happy wiggle + "Lights on!" |
-| PM2.5 rises above 75 | Worried while it stays high + "Air is poor" bubble; "Air is clean again" when it drops |
-| HomeBot or Wi-Fi offline | Worried + the status in a bubble; "Back online" when it returns |
-| 23:00-06:00 (NTP time) | Sleepy; asleep with z's when the screen dims |
-| Sleep on the scene wheel (or a Good Night skill run from the bot) | Yawn + "Good night!", sleepy until 06:00 |
-| HomeBot chat reply, toasts | Shown in a speech bubble under the eyes, mouth "talking" |
-
-Good Night is only noticed when the bot itself runs it (HomeBot doesn't publish scene runs in
-`/api/entities`). Bubbles are plain ASCII plus `° · …` (the Inter font subset); other characters
-are dropped, and long replies are cut to about two lines.
-
-**Tuning** (top of `src/face.cpp`): `FACE_TILT_SWAP_XY`, `FACE_TILT_X_SIGN`, `FACE_TILT_Y_SIGN` map
-the IMU to the rotated screen (flip a sign if the eyes look the wrong way), `FACE_SHAKE_JOLT`,
-`FACE_PM25_BAD`, `FACE_NIGHT_START/END`, `EYE_SCALE`. Screen timeouts on the Face page are
-`HB_FACE_DIM_MS` / `HB_FACE_OFF_MS` in `src/config.h`. The serial log prints
-`[face] N fps, M ms/frame` every 5 s while the face is on screen.
-
-## The movie-night cat (HB_CAT, on by default)
-
-With `HB_CAT=1` the Face page shows Pumpkin, a chubby orange tabby, full screen instead of the
-eyes. `face.cpp` is still the brain (moods, reactions, blinks, gaze), and `src/cat.cpp` is the body:
-
-- **Art:** `tools/cat/make_cat.py` builds each frame as SVG and renders it with resvg (`uv` fetches
-  resvg-py, Pillow and numpy). It writes `src/cat_pack.h` (generated by `make`, git-ignored) with
-  two packs: 466 px for the Face page and 280 px for movie mode. Clips: idle, blink, earL, earR,
-  happy (^^ eyes and two hops) and sleep (closed eyes, floating z's), at 15 fps.
-- **Packing:** 8-bit palette, run-length rows, key frame plus delta frames: 489 KB + 277 KB for
-  94 frames each.
-- **Playback:** each frame is decoded once (2-3 ms, 8 ms for a full-screen key frame) into an index
-  buffer in PSRAM, and only the pixels that changed are redrawn. The pupils are drawn live on top
-  (anti-aliased ovals with a highlight), so the cat follows touch and tilt.
-- **Reactions:** pet, love and cheer play happy; surprise, curious, worry and dizzy flick a random
-  ear; yawn and wake blink. Asleep switches the loop to sleep.
-- **Measured on the board:** 15 fps, 2-4 ms render and flush per frame, internal heap ~119 KB free.
-
-Replacing the art means changing `make_cat.py`, or feeding it frames from another tool.
-
-## Movie mode
-
-When the cinema player starts a film, the board shows a full-screen movie view. The data comes
-from the **HomeBot Companion** on the Mac (`../homebot-companion`); `src/companion.cpp` keeps a TCP
-link to it.
-
-| Part | What it does |
-|---|---|
-| Bezel ring | Progress in Pumpkin orange. Drag it from the knob to seek; "Jump to 1:12:05" shows while you drag |
-| Centre (the cat) | Tap to play or pause. Long-press to leave movie mode until playback changes |
-| ‹ / › | Back 10 s, forward 30 s |
-| Volume chip | Turns the ring into a volume ring for a few seconds |
-| "MOVIE · LIGHTS DIMMED" caption | Tap to cycle the room-light preset (Dim, Low, Up, Off) through the companion |
-| Bottom | Title (and episode), "ends 23:42 · 1:12:05 left" |
-| Paused | Pumpkin dozes off; tap him to play again |
-| Last 2.5 min of an episode | A "Next episode" chip |
-
-Setup: `make install` in `../homebot-companion`, then `make secrets` here. That copies
-`COMPANION_TOKEN` into `secrets.h`. Without a token, movie mode is off.
-
-LVGL's widgets live in PSRAM (`lv_conf.h`, `LV_MEM_CUSTOM_ALLOC`). That raised free internal RAM
-with Wi-Fi up from ~77 KB to ~120 KB, and made page swipes about 6% slower. Socket code must not
-run on a PSRAM stack: lwIP asserts.
+`make install` in `../homebot-companion`, then `make secrets` here: it copies `COMPANION_TOKEN` into `secrets.h`. On a board from the
+web installer, paste the token into its settings page instead. Without a token there are no agents, Mac stats or Cinema.
 
 ### Previewing the UI on the Mac
 
 `make -C tools/sim OUT=/tmp/homebot-sim` builds the UI natively with stubbed HomeBot data, drives
 it with scripted touches through a real LVGL pointer (so the gesture hook runs as on the board),
-and writes a PNG per screen plus `sheet.png` (needs clang and Pillow, after `make deps`): Home
-(`h*`), the overlays (`o*`), the scene wheel (`w*`) and movie mode (`m*`). It also checks that
-Home's partial redraws (cat, pupils, collar) match a full redraw, and that a swipe from the bezel
-on the dials sends no command.
+and writes a PNG per screen plus `sheet.png` (needs clang and Pillow, after `make deps`). It also checks
+that partial redraws match a full redraw. `python3 tools/sim/live.py --fixtures` runs the same UI live in a
+browser, and `make -C tools/sim ux` runs the UX suite.
 
 ### Fonts
 
@@ -171,7 +62,7 @@ on the dials sends no command.
 
 ## Performance (touch and rendering)
 
-Measured on the board with `make flash BENCH=1`, a self-driving benchmark that swipes through
+Measured on the board (first UI, November) with `make flash BENCH=1`, a self-driving benchmark that swipes through
 every page, then times a full redraw of each page with each widget hidden in turn (read-only
 API calls only). The normal build prints a `[perf]` line every 5 s: frames, frame time, touch
 reads, the longest gap between touch reads, and internal heap.
@@ -309,6 +200,5 @@ To move:
 ## Next ideas
 
 - Live updates over `/ws/events` instead of polling (needs a signed ticket, see `auth.py`).
-- Stream chat replies via `/api/chat/stream` (each SSE `content` is the full text so far).
 - Battery %, deep sleep and IMU wake for the bag-charm build.
 - Camera snapshot page (`POST /api/cameras/{id}/snapshot`, JPEG decode).

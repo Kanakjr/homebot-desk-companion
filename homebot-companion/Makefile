@@ -14,11 +14,13 @@ help:
 	@echo "make uninstall  unload the service (keeps $(DEST))"
 
 test:
-	$(PYTHON) -m unittest -v test_companion
+	$(PYTHON) -m unittest -v test_companion test_v2_context test_plugins test_theme test_agents2
 
 install:
-	mkdir -p $(DEST)
-	cp companion.py fake_player.py README.md $(DEST)/
+	mkdir -p $(DEST)/bin $(DEST)/plugins
+	cp $(filter-out test_%.py,$(wildcard *.py)) README.md plugins.example.json $(DEST)/
+	cp bin/hb-* $(DEST)/bin/
+	cp plugins/*.py $(DEST)/plugins/
 	@if [ ! -f $(DEST)/.env ]; then \
 	  umask 077; cp env.example $(DEST)/.env; \
 	  $(PYTHON) -c 'import secrets,sys; p=sys.argv[1]; t=open(p).read(); t=t.replace("COMPANION_BOARD_TOKEN=", "COMPANION_BOARD_TOKEN="+secrets.token_urlsafe(24),1).replace("COMPANION_CINEMA_TOKEN=", "COMPANION_CINEMA_TOKEN="+secrets.token_urlsafe(24),1); open(p,"w").write(t)' $(DEST)/.env; \

@@ -21,6 +21,7 @@ void chonk_popin_set_on_tap(void (*fn)(const PopinEvent &)) { s_on_tap = fn; }
 static uint32_t popin_ms(const PopinEvent &ev) {
   if (!strcmp(ev.kind, "agent_waiting")) return 45000;
   if (!strcmp(ev.kind, "build_fail") || !strcmp(ev.kind, "hot")) return 15000;
+  if (!strcmp(ev.kind, "recap")) return 30000;
   return 6000;
 }
 

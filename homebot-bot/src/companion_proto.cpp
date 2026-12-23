@@ -81,9 +81,12 @@ void companion_handle_line(const char *line) {
     UI_CALL(ui_on_context(ctx));
   } else if (!strcmp(t, "agents")) {
     AgentsState ag{};
-    ag.usage_pct = doc["usage"]["pct"] | -1;
-    ag.resets_in_min = doc["usage"]["resets_in_min"] | -1;
-    ag.gemini_usage_pct = doc["gemini_usage"]["pct"] | -1;
+    JsonVariantConst five = doc["limits"]["five_hour"], week = doc["limits"]["seven_day"], day = doc["today"];
+    ag.five_pct = five["pct"] | -1, ag.five_reset_min = five["reset_min"] | -1;
+    ag.week_pct = week["pct"] | -1, ag.week_reset_min = week["reset_min"] | -1;
+    ag.today.runs = day["runs"] | -1, ag.today.mins = day["mins"] | 0;
+    ag.today.edits = day["edits"] | 0, ag.today.commits = day["commits"] | -1;
+    copy(ag.today.hours, sizeof ag.today.hours, day["hours"]);
     JsonArrayConst arr = doc["sessions"].as<JsonArrayConst>();
     int n = 0;
     for (JsonObjectConst o : arr) {
@@ -100,6 +103,9 @@ void companion_handle_line(const char *line) {
               : !strcmp(st, "error")   ? AGENT_ERROR
                                        : AGENT_WORKING;
       a.since = o["since"] | 0u;
+      copy(a.result, sizeof a.result, o["result"]);
+      a.run_s = o["run_s"] | -1, a.ago_s = o["ago_s"] | -1;
+      a.edits = o["edits"] | 0, a.bg = o["bg"] | 0;
     }
     ag.count = n;
     UI_CALL(ui_on_agents(ag));

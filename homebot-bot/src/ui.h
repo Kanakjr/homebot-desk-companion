@@ -38,6 +38,7 @@ void ui_bench_goto(int screen);      // animated, like a swipe
 void ui_bench_goto_now(int screen);  // no animation
 lv_obj_t *ui_bench_tile(int screen); // the screen's container
 int ui_current_screen();             // the UiScreen on display (simulator / tests)
+int ui_crew_view();  // 0 list, 1 one session, 2 today (Crew screen)
 void ui_controls_goto(int page);     // Home controls stack: jump to a card
 int ui_controls_page();
 int ui_controls_count();

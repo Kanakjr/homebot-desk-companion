@@ -2,7 +2,7 @@
 
 A round **466×466 AMOLED** that sits on your desk and shows your music, lights, movies and coding agents at a glance: a **Stepped Chonk Cat** mascot, a **Pixel-Block LED** design language, and a **zero-reflash Python plugin** companion on the Mac with a localhost **Web Tile Store**.
 
-**→ Install it from your browser: [kanakjr.github.io/homebot-desk-companion](https://kanakjr.github.io/homebot-desk-companion/)** (firmware 2.4, works out of the box in demo mode).
+**→ Install it from your browser: [kanakjr.github.io/homebot-desk-companion](https://kanakjr.github.io/homebot-desk-companion/)** (firmware 2.5, works out of the box in demo mode).
 
 **How it got here:** [The journey](docs/JOURNEY.md): from a few swipeable pages to an installable desk companion, with what changed and why at each step. And the [tap-gesture study](docs/GESTURES.md): teaching the board to feel a knock, and why the touch screen vetoed it.
 
@@ -136,22 +136,33 @@ flowchart LR
 
 ---
 
+## Agents: what they did, not just that they finished
+
+![Agents, a finished agent's result, today's recap](docs/journey/agents-2.png)
+
+Swipe up. Agents that need you come first, and one tap brings that window forward on the Mac. Tap a finished one to read what it did.
+Tap the header for today's runs, time, commits and files. The rim shows real plan limits when the Mac has them, never an estimate.
+The board can't approve or answer anything. What leaves the Mac is described in the
+[protocol](homebot-bot/docs/ui-v2/PROTOCOL.md#agents-25).
+
+---
+
 ## Watch OS 2.1 Navigation Map
 
-Inspired by **Samsung Galaxy Watch**: a **Fixed Cross** for core daily screens, plus an **extensible right-side Tile Carousel** powered by JSON plugins (ending in **`+ ADD TILE`**).
+A **Fixed Cross** for core daily screens, plus an **extensible right-side Tile Carousel** powered by JSON plugins (ending in **`+ ADD TILE`**).
 
 ```mermaid
 flowchart LR
   subgraph CROSS["Fixed Cross"]
     HOME["HOME · Avatar-First\nStepped Chonk Cat (px=20)\nDim Pixel-Block Rim\nSmart Context Caption"]
     STATS["STATS-UP · Crosshair\nTEMP / CPU / DISK / RAM\nDashed Pixel Hairlines"]
-    CREW["SWIPE UP · CREW\nClaude (amber) + Gemini (blue)\nDual Quota Arcs + Repo Rows"]
-    MEDIA["SWIPE LEFT · MEDIA\n28-Bar Radial Pixel EQ\nPixel Volume Dial + Controls"]
-    PET["SWIPE DOWN · PIXEL PET\nFocus XP Ring + Toy Ball\nPET / PLAY / BREW"]
+    CREW["SWIPE UP · AGENTS\nWho needs you, what finished agents did\nToday's recap + 24 h ring"]
+    MEDIA["SWIPE RIGHT · MEDIA\n28-Bar Radial Pixel EQ\nPixel Volume Dial + Controls"]
+    CTRL["SWIPE DOWN · HOME CONTROLS\nLights, plugs (hold to switch), air"]
     MOVIE["AUTO · MOVIE / CINEMA\nPixel-Block Seek Reel\nAmber Chonk Cat"]
   end
 
-  subgraph TILES["SWIPE RIGHT · Dynamic Tile Carousel (Tap-Only + Top Dots)"]
+  subgraph TILES["SWIPE LEFT · Dynamic Tile Carousel (Tap-Only + Top Dots)"]
     T0["Tile 1: Room\n(quad_arcs)"]
     T1["Tile 2: Pulse\n(sparkline_kv)"]
     T2["Tile 3: Git Streak\n(matrix_grid)"]
@@ -161,10 +172,10 @@ flowchart LR
 
   HOME <-->|"Tap Center / Edge"| STATS
   HOME <-->|"Swipe Up / Down"| CREW
-  HOME <-->|"Swipe Down / Up"| PET
-  HOME <-->|"Swipe Left / Right"| MEDIA
+  HOME <-->|"Swipe Down / Up"| CTRL
+  HOME <-->|"Swipe Right / Left"| MEDIA
   HOME -.->|"Cinema playing"| MOVIE
-  HOME <-->|"Swipe Right / Left"| T0
+  HOME <-->|"Swipe Left / Right"| T0
   T0 <-->|"Swipe → / ←"| T1
   T1 <-->|"Swipe → / ←"| T2
   T2 <-->|"Swipe → / ←"| T3
@@ -241,22 +252,6 @@ flowchart TD
 
 ---
 
-## Instagram Reel Demo Script (~40 s)
-
-Shoot at 60 fps, close-up macro lens on the 1.43" round AMOLED + Mac screen side-by-side:
-
-| Time | Shot | On-Screen Hook / Action |
-|---|---|---|
-| **0–4 s** | Macro close-up of the Stepped Chonk Cat blinking + breathing on true-black OLED | *"I built a tiny Galaxy Watch for my Mac desk — with a pixel cat & its own App Store."* |
-| **4–10 s** | Tap center → Stats-Up Crosshair flashes; swipe **↑** to **Crew** showing live `CLD` + `GEM` quota arcs | *"Tracks both Claude Code and Gemini agents live — never approves tools, just shows who needs me."* |
-| **10–16 s** | Swipe **←** to **Media** while Spotify plays — 28-bar radial Pixel Equalizer dancing; drag square pixel knob | *"28-bar LED pixel equalizer + cinema seek reel when a movie starts."* |
-| **16–22 s** | Swipe **↓** to **Pixel Pet** — tap `PET` and `PLAY`, cat hops with golden ball | *"Interactive pixel buddy with focus XP."* |
-| **22–28 s** | Swipe **→** through **Room → Pulse → Git Streak (real heatmap!) → Mac Macros → `+ ADD TILE`** | *"Every right swipe is a zero-reflash JSON plugin."* |
-| **28–35 s** | **Hero moment**: Split shot of `http://127.0.0.1:8346/` on Mac → click **`+ Add Tile`** → new dot & tile instantly appear on the ESP32-S3! | *"Toggle plugins on your Mac and watch the tile pop straight onto hardware."* |
-| **35–40 s** | Quick scroll of `github.com/Kanakjr/homebot-desk-companion` README showcase strips + `watch-os-blueprint.html` | *"Open-source firmware + stdlib Python plugin daemon. Link in bio!"* |
-
----
-
 ## Hardware & Build Footprint
 
 | Spec | Detail |
@@ -265,7 +260,7 @@ Shoot at 60 fps, close-up macro lens on the 1.43" round AMOLED + Mac screen side
 | Display | 466×466 round AMOLED (CO5300 / SH8601 QSPI 40 MHz) |
 | Touch / IMU | FT3168 (100 Hz, debounced) + QMI8658 (tilt / face-down) |
 | Audio | None (visual/silent companion) |
-| Firmware | `1,969,687` B (**62%** of 3 MB app partition), `74,116` B RAM (**22%**) |
+| Firmware | ~2.1 MB (**66%** of the 3 MB app partition), ~86 KB static RAM (**26%**) |
 
 ---
 
@@ -281,7 +276,7 @@ homebot-desk-companion/
 │   │   ├── chonk_cat_stencils.h   # 16-frame 12x10 Stepped Chonk Cat bitmasks (640 B)
 │   │   ├── avatar_profiles.*      # Extensible 11-profile context animation plugin registry
 │   │   ├── tile_types.h           # Declarative Tile Store structs (5 templates)
-│   │   ├── watch_screens.*        # Pixel Pet, 28-bar Pixel EQ, Dynamic Tile Carousel + Store card
+│   │   ├── watch_screens.*        # 28-bar Pixel EQ, Dynamic Tile Carousel + Store card
 │   │   ├── chonk_popin.*          # Opaque top-layer pop-in alert widget
 │   │   ├── movie.*                # Cinema mode (Pixel-Block seek reel + amber Chonk Cat)
 │   │   ├── ui.*                   # Fixed Cross, gesture router, brightness sync
@@ -295,11 +290,13 @@ homebot-desk-companion/
     ├── plugin_manager.py          # Auto-loader, plugins.json config, tile renderer
     ├── plugins/                   # room, pulse, git, macros, printer, calendar, ops
     ├── plugins.example.json       # Default tile order & settings template
-    ├── agents.py                  # Claude Code hooks + Antigravity/Gemini discovery & quotas
+    ├── agents.py                  # Claude Code hooks + Antigravity/Gemini discovery
+    ├── agent_text.py              # Final message -> short redacted result
+    ├── agent_day.py               # Today's runs, time, files, commits
     ├── context.py                 # Priority rules engine (5 s hold, pin, cooldown)
     ├── signals.py                 # Frontmost app, HID idle time, Spotify polling
     ├── stats.py                   # CPU, RAM, disk, thermal, net, MonitorControl brightness
-    ├── bin/                       # hb-claude-hook, hb-notify
+    ├── bin/                       # hb-claude-hook, hb-notify, hb-statusline (optional)
     └── scripts/                   # install_claude_hooks.py (--dry-run default)
 ```
 
@@ -308,9 +305,9 @@ homebot-desk-companion/
 ## Quick Start
 
 ```bash
-# 1. Companion unit tests (stdlib-only, 23 tests)
+# 1. Companion unit tests (stdlib-only)
 cd homebot-companion
-/opt/homebrew/bin/python3 -m unittest -v test_companion test_v2_context test_plugins
+make test
 
 # 2. Preview Claude Code hooks (dry-run by default; add --apply to install)
 python3 scripts/install_claude_hooks.py

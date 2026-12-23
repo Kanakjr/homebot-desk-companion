@@ -343,9 +343,9 @@ int main() {
   chonk_popin_dismiss();
   AgentsState ag{};
   ag.count = 3;
-  ag.usage_pct = 42;
-  ag.resets_in_min = 95;
-  ag.gemini_usage_pct = 28;
+  ag.five_pct = 42, ag.five_reset_min = 95, ag.week_pct = 18, ag.week_reset_min = 5000;
+  ag.sessions[0].run_s = 340, ag.sessions[1].run_s = 95;
+  ag.today = {6, 134, 23, 9, "000000000124310242100000"};
   strlcpy(ag.sessions[0].id, "s1", sizeof ag.sessions[0].id);
   strlcpy(ag.sessions[0].repo, "homebot-bot", sizeof ag.sessions[0].repo);
   strlcpy(ag.sessions[0].provider, "claude", sizeof ag.sessions[0].provider);
@@ -361,6 +361,8 @@ int main() {
   strlcpy(ag.sessions[2].provider, "claude", sizeof ag.sessions[2].provider);
   strlcpy(ag.sessions[2].step, "16 tests OK", sizeof ag.sessions[2].step);
   ag.sessions[2].state = AGENT_DONE;
+  strlcpy(ag.sessions[2].result, "Fixed the login bug and added a test for it. All 42 tests pass.", sizeof ag.sessions[2].result);
+  ag.sessions[2].run_s = 252, ag.sessions[2].ago_s = 180, ag.sessions[2].edits = 3;
   ui_on_agents(ag);
   ui_on_sys({28, 62, 49, 0, 28});
 
@@ -374,6 +376,9 @@ int main() {
   ui_bench_goto_now(UI_CREW);
   pump(200);
   dump_now("p2_crew");
+  AgentsState none{};
+  none.five_pct = none.week_pct = none.today.runs = none.today.commits = -1;
+  ui_on_agents(none);
   ui_bench_goto_now(UI_MAC);
   tap_at(233, 233);
   pump(450);

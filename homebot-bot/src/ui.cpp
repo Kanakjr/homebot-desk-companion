@@ -1421,10 +1421,17 @@ static void mac_centre_cb(lv_event_t *) {
 }
 
 static ContextState s_ctx{};
-static AgentsState s_agents{};
+static AgentsState s_agents = [] {
+  AgentsState a{};
+  a.five_pct = a.week_pct = a.today.runs = a.today.commits = -1;  // nothing known yet
+  return a;
+}();
 static uint8_t s_bright_level = 0;  // forces first apply on boot
 static lv_obj_t *cr_canvas, *cr_row[3], *cr_cat[3];
 static uint8_t cr_step_tick = 0;
+enum CrewView : uint8_t { CREW_LIST, CREW_DETAIL, CREW_TODAY };
+static CrewView cr_view;
+static lv_obj_t *cd_cat;
 
 static int waiting_agent();
 
@@ -1652,6 +1659,8 @@ static void mac_chonk_tick_cb(lv_timer_t *) {
   }
   if (s_screen == UI_CREW && cr_canvas) {
     cr_step_tick++;
+    if (cr_view == CREW_DETAIL) lv_obj_invalidate(cd_cat);
+    if (cr_view != CREW_LIST) return;
     for (int i = 0; i < 3; i++) if (cr_cat[i] && !lv_obj_has_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN)) lv_obj_invalidate(cr_cat[i]);
     return;
   }
@@ -1979,117 +1988,294 @@ static void ov_closed_cb(lv_anim_t *a) {
 }
 
 // ======================================================================
-// Crew (SWIPE UP): Variation A - Claude + Gemini Split Arc + Rows (Pixel)
+// Crew (SWIPE UP), Agents 2.0: a list, one session's result, and today's recap
 // ======================================================================
+// List:   who needs you / works / finished. Tap a waiting row = bring its window forward (focus only);
+//         tap any other row = its detail. Tap the header = today.
+// Detail: what it did, how long it took, and one button that opens it on the Mac.
+// Today:  the day's totals and a 24 h ring. Rim on the list: real plan limits, else the same ring.
 
-static lv_obj_t *cr_cld_lbl, *cr_gem_lbl;
+static char cr_sel[40];  // session id shown in the detail
+static lv_obj_t *cr_head, *cr_foot;
 static lv_obj_t *cr_repo[3], *cr_step[3], *cr_tag[3];
+static lv_obj_t *cr_list, *cr_detail, *cr_today;
+static lv_obj_t *cd_repo, *cd_when, *cd_text, *cd_meta;
+static lv_obj_t *ct_time, *ct_num[3];
 
 static bool is_gemini_session(const AgentInfo &a) {
   if (a.provider[0]) return strcasecmp(a.provider, "gemini") == 0;
   return strcasestr(a.id, "gem") || strcasestr(a.repo, "gem") || strcasestr(a.task, "gem");
 }
 
+static uint32_t agent_col(const AgentInfo &a) {
+  return a.state == AGENT_WAITING ? 0xf59e0b
+       : a.state == AGENT_ERROR   ? 0xef4444
+       : is_gemini_session(a)     ? 0x60a5fa
+                                  : 0x34d399;
+}
+
+static int crew_find(const char *id) {
+  for (int i = 0; i < s_agents.count && i < 4; i++)
+    if (!strcmp(s_agents.sessions[i].id, id)) return i;
+  return -1;
+}
+
+// "45s", "4m", "1h 05m"
+static void fmt_dur(char *b, size_t n, int s) {
+  if (s < 60) snprintf(b, n, "%ds", LV_MAX(s, 0));
+  else if (s < 3600) snprintf(b, n, "%dm", s / 60);
+  else snprintf(b, n, "%dh %02dm", s / 3600, s / 60 % 60);
+}
+
+// 24 h around the rim, midnight at the top: the busier the hour, the brighter.
+static void hours_ring_draw(lv_draw_ctx_t *ctx, lv_point_t c) {
+  static const uint32_t LV[] = {0x22242c, 0x1f5f4a, 0x258a68, 0x2db386, 0x34d399};
+  const char *h = s_agents.today.hours;
+  const bool have = strlen(h) == 24;
+  for (int i = 0; i < 24; i++) {
+    const int v = have ? LV_CLAMP(0, h[i] - '0', 4) : 0;
+    pixel_arc_draw(ctx, c, 212, 10, 270 + i * 15 + 1, 270 + i * 15 + 14, lv_color_hex(LV[v]), LV_OPA_COVER);
+  }
+}
+
+static bool limits_known() { return s_agents.five_pct >= 0 || s_agents.week_pct >= 0; }
+
+static void limit_arc_draw(lv_draw_ctx_t *ctx, lv_point_t c, int a0, int pct, uint32_t col) {
+  pixel_arc_draw(ctx, c, 212, 10, a0, a0 + 140, lv_color_hex(0x22242c), LV_OPA_COVER);
+  if (pct >= 90) col = 0xef4444;
+  if (pct > 0) pixel_arc_draw(ctx, c, 212, 10, a0, a0 + 140 * LV_MIN(pct, 100) / 100, lv_color_hex(col), LV_OPA_COVER);
+}
+
 static void cr_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   lv_obj_t *o = lv_event_get_target(e);
   const lv_point_t c = {(lv_coord_t)(o->coords.x1 + CX), (lv_coord_t)(o->coords.y1 + CY)};
-  // Left arc = Claude quota (amber), Right arc = Gemini quota (blue)
-  int cld_pct = s_agents.usage_pct >= 0 ? LV_CLAMP(0, s_agents.usage_pct, 100) : 0;
-  int gem_pct = s_agents.gemini_usage_pct >= 0 ? LV_CLAMP(0, s_agents.gemini_usage_pct, 100) : 0;
-  pixel_arc_draw(ctx, c, 212, 10, 100, 260, lv_color_hex(0x22242c), 180);
-  if (cld_pct > 0) pixel_arc_draw(ctx, c, 212, 10, 100, 100 + (160 * cld_pct) / 100, lv_color_hex(0xf59e0b), LV_OPA_COVER);
-  pixel_arc_draw(ctx, c, 212, 10, -80, 80, lv_color_hex(0x22242c), 180);
-  if (gem_pct > 0) pixel_arc_draw(ctx, c, 212, 10, -80, -80 + (160 * gem_pct) / 100, lv_color_hex(0x60a5fa), LV_OPA_COVER);
+  if (cr_view == CREW_TODAY) return hours_ring_draw(ctx, c);
+  if (cr_view == CREW_DETAIL) {
+    const int i = crew_find(cr_sel);
+    pixel_arc_draw(ctx, c, 212, 10, 0, 360, lv_color_hex(i >= 0 ? agent_col(s_agents.sessions[i]) : 0x22242c), LV_OPA_50);
+    return;
+  }
+  if (limits_known()) {
+    limit_arc_draw(ctx, c, 110, s_agents.five_pct, 0xf59e0b);   // left: 5-hour
+    limit_arc_draw(ctx, c, -70, s_agents.week_pct, 0xc3a6ff);   // right: weekly
+  } else {
+    hours_ring_draw(ctx, c);
+  }
   // Dashed pixel row dividers
   pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y - 38, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
   pixel_hline_draw(ctx, c.x - 146, c.x + 146, c.y + 52, 6, 3, 14, lv_color_hex(0x2c2c38), LV_OPA_COVER);
 }
 
+// user data: row 0..2, or -1 for the session in the detail
 static void cr_cat_draw_cb(lv_event_t *e) {
   lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
   lv_obj_t *o = lv_event_get_target(e);
-  int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  const int row = (int)(intptr_t)lv_event_get_user_data(e);
+  const int idx = row < 0 ? crew_find(cr_sel) : row, px = row < 0 ? 6 : 4;
   lv_area_t a;
   lv_obj_get_coords(o, &a);
-  if (idx >= s_agents.count) {
-    chonk_draw_centered(ctx, CHONK_IDLE_0, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 4,
+  if (idx < 0 || idx >= s_agents.count) {
+    chonk_draw_centered(ctx, CHONK_IDLE_0, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, px,
                         lv_color_hex(0x3a3a44), lv_color_hex(0x555562), false);
     return;
   }
   const AgentInfo &ag = s_agents.sessions[idx];
-  ChonkFrameId fid = ag.state == AGENT_WAITING ? ((cr_step_tick & 1) ? CHONK_WAITING_0 : CHONK_WAITING_1)
+  const bool odd = cr_step_tick & 1;
+  ChonkFrameId fid = ag.state == AGENT_WAITING ? (odd ? CHONK_WAITING_0 : CHONK_WAITING_1)
                    : ag.state == AGENT_DONE    ? CHONK_DONE
                    : ag.state == AGENT_ERROR   ? CHONK_ERROR
-                                               : ((cr_step_tick & 1) ? CHONK_WORKING_0 : CHONK_WORKING_1);
-  uint32_t col = ag.state == AGENT_WAITING ? 0xf59e0b
-               : ag.state == AGENT_ERROR   ? 0xef4444
-               : is_gemini_session(ag)     ? 0x60a5fa
-                                           : 0x34d399;
-  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 4,
-                      lv_color_hex(col), lv_color_hex(0xffd166), false);
+                                               : (odd ? CHONK_WORKING_0 : CHONK_WORKING_1);
+  chonk_draw_centered(ctx, fid, (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, px,
+                      lv_color_hex(agent_col(ag)), lv_color_hex(0xffd166), false);
+}
+
+static void render_crew();
+
+static void crew_show(CrewView v) {
+  cr_view = v;
+  render_crew();
+}
+
+// One level up inside Crew. False when it already shows the list.
+static bool crew_back() {
+  if (cr_view == CREW_LIST) return false;
+  crew_show(CREW_LIST);
+  return true;
+}
+
+static void crew_open_session(const char *id) {
+  strlcpy(cr_sel, id, sizeof cr_sel);
+  crew_show(crew_find(cr_sel) >= 0 ? CREW_DETAIL : CREW_LIST);
+}
+
+static void crew_focus(const AgentInfo &a) {
+  companion_focus_session(a.id);
+  char b[48];
+  snprintf(b, sizeof b, "Opening %s", a.repo);
+  show_toast(b, true, ICON_COMPUTER);
 }
 
 static void cr_row_tap_cb(lv_event_t *e) {
-  int idx = (int)(intptr_t)lv_event_get_user_data(e);
-  if (idx < s_agents.count && s_agents.sessions[idx].id[0]) {
-    companion_focus_session(s_agents.sessions[idx].id);
-    show_toast("Focusing session", true);
+  const int idx = (int)(intptr_t)lv_event_get_user_data(e);
+  if (idx >= s_agents.count || !s_agents.sessions[idx].id[0]) return;
+  const AgentInfo &a = s_agents.sessions[idx];
+  if (a.state == AGENT_WAITING) crew_focus(a);  // it needs you: one tap, straight there
+  else crew_open_session(a.id);
+}
+
+static void cr_head_tap_cb(lv_event_t *) {
+  if (s_agents.today.runs >= 0) crew_show(CREW_TODAY);
+}
+
+static void cd_open_cb(lv_event_t *) {
+  const int i = crew_find(cr_sel);
+  if (i >= 0) crew_focus(s_agents.sessions[i]);
+}
+
+static void crew_back_cb(lv_event_t *) { crew_back(); }
+
+static void render_crew_detail(const AgentInfo &a) {
+  char b[96], d[16], g[16];
+  lv_label_set_text(cd_repo, a.repo[0] ? a.repo : "session");
+  fmt_dur(d, sizeof d, a.run_s);
+  fmt_dur(g, sizeof g, a.ago_s);
+  if (a.state == AGENT_DONE) {
+    if (a.run_s >= 0 && a.ago_s >= 60) snprintf(b, sizeof b, "Took %s \xC2\xB7 %s ago", d, g);
+    else if (a.run_s >= 0) snprintf(b, sizeof b, "Took %s \xC2\xB7 just now", d);
+    else snprintf(b, sizeof b, "Finished");
+  } else {
+    const char *st = a.state == AGENT_WAITING ? "Needs input" : a.state == AGENT_ERROR ? "Error" : "Working";
+    if (a.run_s >= 0) snprintf(b, sizeof b, "%s \xC2\xB7 %s", st, d);
+    else snprintf(b, sizeof b, "%s", st);
   }
+  lv_label_set_text(cd_when, b);
+  lv_obj_set_style_text_color(cd_when, lv_color_hex(agent_col(a)), 0);
+  lv_label_set_text(cd_text, a.state != AGENT_DONE ? (a.step[0] ? a.step : "Working")
+                           : a.result[0]           ? a.result
+                                                   : "Finished. No summary for this one.");
+  b[0] = 0;
+  if (a.edits > 0) snprintf(b, sizeof b, "%d file%s edited", a.edits, a.edits == 1 ? "" : "s");
+  if (a.bg > 0) snprintf(b + strlen(b), sizeof b - strlen(b), "%s%d task%s still running",
+                           b[0] ? " \xC2\xB7 " : "", a.bg, a.bg == 1 ? "" : "s");
+  lv_label_set_text(cd_meta, b);
+  lv_obj_invalidate(cd_cat);
+}
+
+static void render_crew_today() {
+  const AgentsToday &t = s_agents.today;
+  char b[24];
+  if (t.mins > 0) fmt_dur(b, sizeof b, t.mins * 60);
+  else strlcpy(b, t.runs > 0 ? "<1m" : "0m", sizeof b);
+  lv_label_set_text(ct_time, b);
+  const int v[3] = {t.runs, t.commits, t.edits};
+  for (int i = 0; i < 3; i++) {
+    if (v[i] >= 0) snprintf(b, sizeof b, "%d", v[i]);
+    else strlcpy(b, "-", sizeof b);
+    lv_label_set_text(ct_num[i], b);
+  }
+}
+
+static void set_shown(lv_obj_t *o, bool on) {
+  if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void render_crew() {
   if (!cr_canvas) return;
-  char buf[32];
-  if (s_agents.usage_pct >= 0) snprintf(buf, sizeof buf, "CLD %d%%", s_agents.usage_pct);
-  else snprintf(buf, sizeof buf, "CLD --");
-  lv_label_set_text(cr_cld_lbl, buf);
-  if (s_agents.gemini_usage_pct >= 0) snprintf(buf, sizeof buf, "GEM %d%%", s_agents.gemini_usage_pct);
-  else snprintf(buf, sizeof buf, "GEM --");
-  lv_label_set_text(cr_gem_lbl, buf);
+  const int sel = cr_view == CREW_DETAIL ? crew_find(cr_sel) : -1;
+  if (cr_view == CREW_DETAIL && sel < 0) cr_view = CREW_LIST;  // that session is gone
+  set_shown(cr_list, cr_view == CREW_LIST);
+  set_shown(cr_detail, cr_view == CREW_DETAIL);
+  set_shown(cr_today, cr_view == CREW_TODAY);
+  lv_obj_invalidate(cr_canvas);
+  if (cr_view == CREW_DETAIL) return render_crew_detail(s_agents.sessions[sel]);
+  if (cr_view == CREW_TODAY) return render_crew_today();
+
+  char buf[64], d[16];
+  const AgentsToday &t = s_agents.today;
+  if (t.runs > 0) {
+    if (t.mins > 0) fmt_dur(d, sizeof d, t.mins * 60);
+    else strlcpy(d, "<1m", sizeof d);
+    snprintf(buf, sizeof buf, "Today \xC2\xB7 %d run%s \xC2\xB7 %s", t.runs, t.runs == 1 ? "" : "s", d);
+  } else {
+    strlcpy(buf, t.runs == 0 ? "No runs yet today" : "Agents", sizeof buf);
+  }
+  lv_label_set_text(cr_head, buf);
+
+  buf[0] = 0;
+  if (s_agents.five_pct >= 0) snprintf(buf, sizeof buf, "#f59e0b 5h %d%%#", s_agents.five_pct);
+  if (s_agents.week_pct >= 0)
+    snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s#c3a6ff week %d%%#", buf[0] ? "    " : "", s_agents.week_pct);
+  lv_label_set_text(cr_foot, buf);
 
   for (int i = 0; i < 3; i++) {
     if (i < s_agents.count) {
       const AgentInfo &a = s_agents.sessions[i];
-      bool gem = is_gemini_session(a);
+      const bool gem = is_gemini_session(a);
       lv_label_set_text(cr_repo[i], a.repo[0] ? a.repo : "session");
       const char *st = a.state == AGENT_WAITING ? "Needs input"
-                     : a.state == AGENT_DONE    ? "Done"
+                     : a.state == AGENT_DONE    ? (a.result[0] ? a.result : "Done")
                      : a.state == AGENT_ERROR   ? "Error"
                                                 : (a.step[0] ? a.step : "Working");
       lv_label_set_text(cr_step[i], st);
-      lv_label_set_text(cr_tag[i], gem ? "GEM" : "CLD");
-      lv_obj_set_style_text_color(cr_tag[i], lv_color_hex(gem ? 0x60a5fa : 0xf59e0b), 0);
-      lv_obj_clear_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+      // right: how long ago it finished / how long it has been running, else which agent it is
+      const int s = a.state == AGENT_DONE ? a.ago_s : a.run_s;
+      if (a.state == AGENT_DONE && s >= 0 && s < 60) strlcpy(d, "now", sizeof d);
+      else if (s >= 0) fmt_dur(d, sizeof d, s);
+      else strlcpy(d, gem ? "GEM" : "CLD", sizeof d);
+      lv_label_set_text(cr_tag[i], d);
+      lv_obj_set_style_text_color(cr_tag[i], a.state == AGENT_DONE ? C_MUTED : lv_color_hex(agent_col(a)), 0);
+      set_shown(cr_row[i], true);
       lv_obj_invalidate(cr_cat[i]);
     } else if (i == 0 && s_agents.count == 0) {
       lv_label_set_text(cr_repo[i], "No active agents");
       lv_label_set_text(cr_step[i], "Claude & Gemini idle");
-      lv_label_set_text(cr_tag[i], "--");
-      lv_obj_set_style_text_color(cr_tag[i], C_MUTED, 0);
-      lv_obj_clear_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+      lv_label_set_text(cr_tag[i], "");
+      set_shown(cr_row[i], true);
       lv_obj_invalidate(cr_cat[i]);
     } else {
-      lv_obj_add_flag(cr_row[i], LV_OBJ_FLAG_HIDDEN);
+      set_shown(cr_row[i], false);
     }
   }
-  lv_obj_invalidate(cr_canvas);
+}
+
+static lv_obj_t *mk_page(lv_obj_t *t) {
+  lv_obj_t *o = mk_blank(t);
+  lv_obj_set_size(o, SCR, SCR);
+  return o;
+}
+
+static lv_obj_t *mk_centered(lv_obj_t *p, const lv_font_t *f, lv_color_t col, int y, int w, const char *txt = "") {
+  lv_obj_t *l = mk_label(p, txt, f, col);
+  lv_obj_set_width(l, w);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_set_height(l, lv_font_get_line_height(f));
+  lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
+  return l;
 }
 
 static void build_crew(lv_obj_t *t) {
-  cr_canvas = mk_blank(t);
-  lv_obj_set_size(cr_canvas, SCR, SCR);
+  cr_canvas = mk_page(t);
   lv_obj_add_event_cb(cr_canvas, cr_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
 
-  cr_cld_lbl = mk_label(t, "CLD --", F_S, lv_color_hex(0xf59e0b));
-  lv_obj_align(cr_cld_lbl, LV_ALIGN_CENTER, -68, -142);
-  cr_gem_lbl = mk_label(t, "GEM --", F_S, lv_color_hex(0x60a5fa));
-  lv_obj_align(cr_gem_lbl, LV_ALIGN_CENTER, 68, -142);
+  // ---- list ----
+  cr_list = mk_page(t);
+  lv_obj_clear_flag(cr_list, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *hit = mk_blank(cr_list);
+  lv_obj_set_size(hit, 250, 90);  // 7 mm, down to the first row
+  lv_obj_align(hit, LV_ALIGN_CENTER, 0, -172);
+  lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hit, cr_head_tap_cb, LV_EVENT_CLICKED, nullptr);
+  cr_head = mk_centered(cr_list, F_S, C_TEXT, -148, 236);
+  cr_foot = mk_centered(cr_list, F_S, C_MUTED, 160, 220);
+  lv_label_set_recolor(cr_foot, true);
 
   static const int16_t RY[3] = {-82, 8, 98};  // edge to edge
   for (int i = 0; i < 3; i++) {
-    cr_row[i] = mk_blank(t);
-    lv_obj_set_size(cr_row[i], 308, 90);  // 7 mm tall
+    cr_row[i] = mk_blank(cr_list);
+    lv_obj_set_size(cr_row[i], 322, 90);  // 7 mm tall
     lv_obj_align(cr_row[i], LV_ALIGN_CENTER, 0, RY[i]);
     lv_obj_add_flag(cr_row[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(cr_row[i], cr_row_tap_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -2101,21 +2287,67 @@ static void build_crew(lv_obj_t *t) {
     lv_obj_add_event_cb(cr_cat[i], cr_cat_draw_cb, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)i);
 
     cr_repo[i] = mk_label(cr_row[i], "", F_M, C_TEXT);
-    lv_obj_set_width(cr_repo[i], 190);
+    lv_obj_set_width(cr_repo[i], 192);
     lv_label_set_long_mode(cr_repo[i], LV_LABEL_LONG_DOT);
-    lv_obj_align(cr_repo[i], LV_ALIGN_LEFT_MID, 60, -12);
+    lv_obj_set_height(cr_repo[i], lv_font_get_line_height(F_M));
+    lv_obj_align(cr_repo[i], LV_ALIGN_LEFT_MID, 62, -13);
 
     cr_step[i] = mk_label(cr_row[i], "", F_S, C_MUTED);
-    lv_obj_set_width(cr_step[i], 190);
+    lv_obj_set_width(cr_step[i], 246);
     lv_label_set_long_mode(cr_step[i], LV_LABEL_LONG_DOT);
-    lv_obj_align(cr_step[i], LV_ALIGN_LEFT_MID, 60, 14);
+    lv_obj_set_height(cr_step[i], lv_font_get_line_height(F_S));  // one line: a result is longer
+    lv_obj_align(cr_step[i], LV_ALIGN_LEFT_MID, 62, 14);
 
-    cr_tag[i] = mk_label(cr_row[i], "", F_S, lv_color_hex(0xf59e0b));
-    lv_obj_align(cr_tag[i], LV_ALIGN_RIGHT_MID, -4, 0);
+    cr_tag[i] = mk_label(cr_row[i], "", F_S, C_MUTED);
+    lv_obj_align(cr_tag[i], LV_ALIGN_RIGHT_MID, -8, -13);
+  }
+
+  // ---- one session ----  (a tap anywhere but the button goes back)
+  cr_detail = mk_page(t);
+  lv_obj_add_flag(cr_detail, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(cr_detail, crew_back_cb, LV_EVENT_CLICKED, nullptr);
+  cd_cat = mk_blank(cr_detail);
+  lv_obj_set_size(cd_cat, 80, 66);
+  lv_obj_align(cd_cat, LV_ALIGN_CENTER, 0, -150);
+  lv_obj_clear_flag(cd_cat, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(cd_cat, cr_cat_draw_cb, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)-1);
+  cd_repo = mk_centered(cr_detail, F_L, C_TEXT, -98, 340);
+  cd_when = mk_centered(cr_detail, F_S, C_MUTED, -70, 320);
+  cd_text = mk_centered(cr_detail, F_M, C_TEXT, 2, 350);
+  lv_obj_set_height(cd_text, 4 * lv_font_get_line_height(F_M) + 3 * lv_obj_get_style_text_line_space(cd_text, 0));
+  lv_obj_align(cd_text, LV_ALIGN_CENTER, 0, 2);
+  cd_meta = mk_centered(cr_detail, F_S, C_MUTED, 72, 320);
+  lv_obj_t *press = mk_blank(cr_detail);  // 7 mm tall to touch, 5 mm to look at
+  lv_obj_set_size(press, 208, 91);
+  lv_obj_align(press, LV_ALIGN_CENTER, 0, 132);
+  lv_obj_add_flag(press, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(press, cd_open_cb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *btn = mk_blank(press);
+  lv_obj_set_size(btn, 208, 66);
+  lv_obj_center(btn);
+  lv_obj_clear_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_bg_color(btn, C_CARD_HI, 0);
+  lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(btn, 6, 0);
+  lv_obj_center(mk_label(btn, "Open on Mac", F_M, C_TEXT));
+
+  // ---- today ----
+  cr_today = mk_page(t);
+  lv_obj_add_flag(cr_today, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_event_cb(cr_today, crew_back_cb, LV_EVENT_CLICKED, nullptr);
+  static const char *const HR[4] = {"0", "6", "12", "18"};
+  static const int16_t HX[4] = {0, 184, 0, -184}, HY[4] = {-184, 0, 184, 0};
+  for (int i = 0; i < 4; i++) lv_obj_align(mk_label(cr_today, HR[i], F_S, C_MUTED), LV_ALIGN_CENTER, HX[i], HY[i]);
+  mk_centered(cr_today, F_M, lv_color_hex(0x34d399), -112, 200, "Today");
+  ct_time = mk_centered(cr_today, F_XL, C_TEXT, -58, 280);
+  mk_centered(cr_today, F_S, C_MUTED, -26, 280, "agents at work");
+  static const char *const CAP[3] = {"runs", "commits", "files"};
+  for (int i = 0; i < 3; i++) {
+    ct_num[i] = mk_centered(cr_today, F_XL, C_TEXT, 46, 100);
+    lv_obj_align(ct_num[i], LV_ALIGN_CENTER, (i - 1) * 104, 46);
+    lv_obj_align(mk_centered(cr_today, F_S, C_MUTED, 78, 100, CAP[i]), LV_ALIGN_CENTER, (i - 1) * 104, 78);
   }
 }
-
-
 
 static void render_screen(int s) {
   switch (s) {
@@ -2147,6 +2379,7 @@ static void open_screen(int s, int from_dx, int from_dy, bool anim) {
   if (s != UI_MAC) hb_refresh();
   const int prev = s_screen;
   s_screen = s;
+  if (s == UI_CREW) cr_view = CREW_LIST;  // always opens on the list
   finish_all_anims();
   if (prev != UI_HOME) lv_obj_add_flag(ov[prev], LV_OBJ_FLAG_HIDDEN);
   render_screen(s);
@@ -2343,6 +2576,8 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
       } else {
         open_screen(UI_MAC, 0, 0, false);
       }
+    } else if (T.screen0 == UI_CREW && crew_back()) {
+      return;  // from a result or today's recap: back to the list first
     } else {
       open_screen(UI_MAC, 0, 0, false);  // any other card, and the legacy v1 home
     }
@@ -2357,6 +2592,7 @@ static void touch_hook(lv_indev_drv_t *drv, lv_indev_data_t *data) {
 static void app_back() {
   if (movie_active()) return movie_dismiss();
   if (s_screen == UI_COLOR) return open_screen(UI_CONTROLS, -70, 0, true);
+  if (s_screen == UI_CREW && crew_back()) return;
   if (s_screen != UI_MAC) open_screen(UI_MAC, 0, 0, false);
 }
 
@@ -2532,6 +2768,7 @@ static void power_tick_cb(lv_timer_t *) {
 
 bool ui_is_awake() { return s_awake; }
 int ui_current_screen() { return s_screen; }
+int ui_crew_view() { return cr_view; }
 
 static void clock_tick_cb(lv_timer_t *) {
   time_t now = time(nullptr);
@@ -2609,10 +2846,14 @@ void ui_on_context(const ContextState &ctx) {
 }
 
 void ui_on_agents(const AgentsState &ag) {
+  const bool was_busy = agents_busy();
   s_agents = ag;
+  // The last agent just finished while you watch: give its result the normal minute, don't jump home.
+  if (was_busy && !agents_busy() && s_screen == UI_CREW) s_last_touch = lv_tick_get();
   refresh_agent_dots();
   refresh_need_chip();
   if (mac_chonk) lv_obj_invalidate(mac_chonk);
+  if (hero_cat) lv_obj_invalidate(hero_cat);
   if (hero_open) hero_update_text();
   if (s_screen == UI_CREW) render_crew();
 }
@@ -2623,13 +2864,16 @@ static void popin_tapped(const PopinEvent &ev) {
   if (!strcmp(ev.kind, "agent_waiting") && ev.id[0]) companion_focus_session(ev.id);  // focus, never approve
   if (movie_active()) return;
   const char *t = ev.target;
-  const int s = !strcmp(t, "crew") ? UI_CREW
+  const int s = (!strcmp(t, "crew") || !strcmp(t, "recap")) ? UI_CREW
               : (!strcmp(t, "music") || !strcmp(t, "media")) ? UI_MUSIC
               : !strcmp(t, "tiles") ? UI_TILES
               : (!strcmp(t, "home") || !strcmp(t, "room")) ? UI_CONTROLS
                                   : UI_MAC;
   s_last_touch = lv_tick_get();
   open_screen(s, 0, 0, false);
+  if (s_screen != UI_CREW) return;
+  if (!strcmp(ev.kind, "agent_done") && ev.id[0]) crew_open_session(ev.id);  // straight to what it did
+  else if (!strcmp(t, "recap") && s_agents.today.runs >= 0) crew_show(CREW_TODAY);
 }
 
 void ui_on_event(const PopinEvent &ev) {

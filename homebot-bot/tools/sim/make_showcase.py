@@ -157,15 +157,15 @@ def main():
         [
             (render_profile_dial("idle_0", "#e07a5f", "#ffd166", "All good · CPU 28%", [0.28, 0.58, 0.49, 0.25]), "Home · Avatar-First",  "Dim rim + smart caption"),
             (sim("p4_stats_crosshair.png"), "Stats-Up · Crosshair", "Tap center or edge"),
-            (sim("p2_crew.png"),            "Crew · Claude + Gemini", "Swipe up · Dual quota arcs"),
-            (sim("w_pet.png"),              "Pixel Pet · Desk Buddy", "Swipe down · XP + toys"),
+            (sim("p2_crew.png"),            "Agents · What they did", "Swipe up · Results + today"),
+            (sim("w_controls.png"),         "Home Controls · Lights", "Swipe down · Ring = brightness"),
         ],
     )
 
     make_strip(
         os.path.join(out_dir, "strip-2-agents-media.png"),
         "Dynamic Tile Carousel · Plugin-Driven",
-        "SWIPE RIGHT · ZERO-REFLASH JSON TILES",
+        "SWIPE LEFT · ZERO-REFLASH JSON TILES",
         [
             (sim("w_tile_room.png"),   "Room · Quadrant Arcs",  "Tile 1 · Live temp & air"),
             (sim("w_tile_pulse.png"),  "Pulse · Sparkline KV",  "Tile 2 · Top CPU/RAM/Net"),
@@ -177,9 +177,9 @@ def main():
     make_strip(
         os.path.join(out_dir, "strip-3-alerts-seek.png"),
         "Media EQ, Cinema Mode, Pop-Ins & Tile Store",
-        "SWIPE LEFT + AUTO CINEMA + WEB STORE",
+        "SWIPE RIGHT + AUTO CINEMA + WEB STORE",
         [
-            (sim("w_media_eq.png"),     "Media · 28-Bar Pixel EQ", "Swipe left · Square knob"),
+            (sim("w_media_eq.png"),     "Media · 28-Bar Pixel EQ", "Swipe right · Square knob"),
             (sim("m0_movie_playing.png"), "Movie Mode · Playing",  "Amber cat + pixel reel"),
             (sim("p0_chonk_popin.png"), "Pop-In Alert · Opaque",   "Top-layer instant toast"),
             (sim("w_tile_store.png"),   "+ Add Tile · Store Card", "Open 127.0.0.1:8346"),

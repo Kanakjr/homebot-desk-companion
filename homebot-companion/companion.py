@@ -119,6 +119,8 @@ class Config:
         self.hook_port = int(g("COMPANION_HOOK_PORT", "8346"))
         self.hook_token = g("COMPANION_HOOK_TOKEN", "")
         self.stats_s = max(1, int(g("STATS_S", "2")))
+        self.recap_hour = int(g("RECAP_HOUR", "19"))  # evening "today" pop-in; -1 = never
+        self.day_path = None  # main() sets it: today's agent counts survive a restart
 
 
 class HomeBot:
@@ -265,7 +267,8 @@ class Hub:
         self.mdns_proc = None
         self.stats = ExtendedSysStats()
         self.sys = None  # last SysStats sample
-        self.agents = AgentRegistry()
+        self.agents = AgentRegistry(day_path=cfg.day_path)
+        self.last_agent_scan = 0.0
         self.ctx_engine = ContextEngine()
         self.last_ctx = None
         self.last_signals = {"front_app": "", "idle_s": 0, "spotify": None}
@@ -497,6 +500,10 @@ class Hub:
         if ev:
             await self.broadcast_boards(ev)
 
+    async def on_limits(self, payload):
+        if self.agents.set_limits(payload):
+            await self.broadcast_boards(self.agents.to_message())
+
     async def on_build_hook(self, payload):
         ev = self.ctx_engine.on_build(payload)
         await self.refresh_context()
@@ -567,6 +574,14 @@ class Hub:
                 if theme:
                     await self.broadcast_boards(theme)
                 now = time.monotonic()
+                if now - self.last_agent_scan >= 60.0:
+                    self.last_agent_scan = now
+                    await asyncio.to_thread(self.agents.scan_limit_hits)
+                    await asyncio.to_thread(self.agents.day.count_commits)
+                if self.np.get("state") != "playing":  # not over a film: it waits until the film is done
+                    recap = self.agents.day.recap_event(self.cfg.recap_hour)
+                    if recap:
+                        await self.broadcast_boards(recap)
                 if now - self.last_tiles_at >= 8.0:
                     self.last_tiles_at = now
                     await self.broadcast_boards(self.agents.to_message())
@@ -587,7 +602,7 @@ class Hub:
         self.server = await asyncio.start_server(self.handle, self.cfg.bind, self.cfg.port, limit=MAX_LINE * 2)
         self.hook_server = HookServer(
             self.cfg.hook_port, self.cfg.hook_token, self.on_claude_hook, self.on_build_hook,
-            self.debug_state, self.tile_api_handlers()
+            self.debug_state, self.tile_api_handlers(), self.on_limits
         )
         await self.hook_server.start()
         log.info("listening on %s:%d, ambience %s", self.cfg.bind, self.cfg.port,
@@ -614,6 +629,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     here = os.path.dirname(os.path.abspath(__file__))
     cfg = Config(load_env(os.environ.get("COMPANION_ENV", os.path.join(here, ".env"))))
+    cfg.day_path = os.path.join(here, "agents_today.json")
     hub = Hub(cfg)
     loop = asyncio.new_event_loop()
     for s in (signal.SIGTERM, signal.SIGINT):

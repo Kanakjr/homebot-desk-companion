@@ -56,6 +56,8 @@ def main():
         e.fixture("movie_stop"); e.cmd("ff 500")
         e.cmd("goto 5"); e.cmd("ff 1500")
         e.shot("crew", "agents")
+        e.cmd("demo_tick 110000"); e.cmd("ff 8000"); e.home(); e.cmd("goto 5"); e.cmd("ff 300"); e.cmd("tap 233 151"); e.cmd("ff 500")
+        e.shot("agent-result", "what a finished agent did")
         e.home(); e.cmd("setup_screen show")
         e.shot("setup", "setup")
         e.cmd("setup_screen hide")

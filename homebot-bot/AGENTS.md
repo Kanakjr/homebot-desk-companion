@@ -12,9 +12,8 @@ Mac mini (HomeServer):
 - **HomeBot Companion** (`:8345`, newline JSON over TCP, its own token) for Mac stats, now-playing
   from the cinema app, and (in v2) the context engine and Claude Code agent status.
 
-The UI on the board today is **v1, "Pumpkin is the home screen"** (branch `pumpkin-home-ui`).
-**v2, "Context deck + Orbit + Crew"** was chosen on 2026-12-18 and is planned, not built:
-see `docs/ui-v2/`.
+The UI is **Watch OS 2.x** (see "Where things stand" below). v1 ("Pumpkin is the home screen") is retired;
+`docs/ui-v1/` and parts of `docs/ui-v2/` are kept as history.
 
 ## Hardware facts
 
@@ -140,7 +139,10 @@ Companion: `make -C ../homebot-companion test` (unit tests), `make -C ../homebot
 - **Watch OS 2.1 (`homebot-bot watch-os 2.1`)**:
   - **Fixed Cross**:
     - **Home (`UI_MAC`)**: Avatar-First **Stepped Chonk Cat** (`src/chonk_cat_stencils.h`, 2 px true-black block gaps, 640 B flash) + dim Pixel-Block segmented rim + dynamic ASCII-safe caption (`src/avatar_profiles.{h,cpp}`, 11 profiles). Tap center/edge → **Stats-Up Open-Air Crosshair** (`TEMP`, `CPU`, `DISK`, `RAM`).
-    - **SWIPE ↑ Crew (`UI_CREW`)**: Dual Claude (`CLD` amber) + Gemini (`GEM` blue) pixel quota arcs + live repo rows (read-only `focus_session`).
+    - **SWIPE ↑ Crew (`UI_CREW`), Agents 2.0**: `cr_view` = list / one session / today. A waiting row focuses at once; any other row
+      opens its result (`result`, `run_s`, `edits`, `bg`) with an "Open on Mac" button (`focus_session`); the header opens today's
+      recap. Back is one level (`crew_back()`: BOOT, swipe, tap). Rim = real plan limits when the hub has them, else the 24 h ring.
+      Never show an estimated limit as a percentage.
     - **SWIPE ← Media & Cinema (`UI_MUSIC`)**: Pixel-Block LED volume dial + **28-bar radial Pixel Equalizer** (`watch_eq_*` with bottom cutout for `MUSIC` label).
     - **SWIPE ↓ Home controls (`UI_CONTROLS`, `build_controls` in `ui.cpp`)**: vertical card stack built from HomeBot entities: one card per light (ring = brightness, bulb = on/off), plugs (3 per card, **hold to switch**), Air (PM2.5 / temp / humidity, purifier mode pill). Finger down = next card, up = back, up on card 1 = home. No scenes: Pet, the Room card (`UI_LIGHTS`), the action wheel (`UI_CLOCK`) and the v1 scene wheel were removed (their enum slots stay, `open_screen` refuses them).
     - **Cards vs apps (pass 3)**: cards (Crew, Tiles, Home controls) go home on a swipe. Apps (Cinema = movie mode, Music, Lights colour = `UI_COLOR`, the old `UI_LIGHTS` slot) own every swipe; leave with BOOT or a swipe in from the left rim (`edge_back` in `ui.cpp`). The gesture table is in `docs/ux-review/README.md`. Cinema shows SKIP INTRO / RECAP from `np.seg`; up = subtitles (`cmd subs` → the player's C key).

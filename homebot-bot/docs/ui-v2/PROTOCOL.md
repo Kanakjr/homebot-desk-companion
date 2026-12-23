@@ -40,8 +40,28 @@ v2 bumps `fw` (e.g. `homebot-bot ui-v2 1`) so the hub can log which UI a board r
 | `sys` | every 5 s while a board is connected, and once on connect | `cpu, ram, disk` (%), `therm` (0 nominal, 1 fair, 2 serious, 3 critical) | v1 |
 | `sys` (extended) | every 2 s | v1 fields plus `ram_gb, ram_total_gb, disk_free_gb, net_down, net_up` (MB/s, 1 decimal), `top_cpu: [[name, pct] ×3]`, `top_ram: [[name, gb] ×3]` | v2 |
 | `context` | on change (after the engine's hold time) and once on connect | `face` (`orbit|build|film|music|meet|crew|morning|night`), `app` (label, upper-case for display, e.g. `XCODE`), `progress` (0..1 or -1 = day progress), `line` (one line of text), `accent` (`#rrggbb`), `payload` (object, per face, see below), `pin` (bool, true for rule 2) | v2 |
-| `agents` | on change + every 30 s while any session is known | `sessions: [{id, repo, task, step, state (working/waiting/done/error), since (unix s)}]` (max 4, newest first), `usage: {pct, resets_in_min}` (omit if unknown) | v2 |
-| `event` | when a trigger fires (the hub rate-limits) | `kind` (`agent_waiting|agent_done|build_done|build_fail|door|hot|ram|stretch|film_end|usage`), `text` (≤ 60 chars), `mood` (`happy|surprised|worried`), `target` (face to open on tap, e.g. `crew`), optional `id` (session id) | v2 |
+| `agents` | on change + every 8 s | see **Agents** below. Always under 1,400 bytes: the board drops a line over 1,536 whole | 2.5 |
+| `event` | when a trigger fires (the hub rate-limits) | `kind` (`agent_waiting|agent_done|recap|build_done|build_fail|door|hot|ram|stretch|film_end|usage`), `text` (≤ 60 chars), `mood` (`happy|surprised|worried`), `target` (face to open on tap, e.g. `crew`), optional `id` (session id) | v2 |
+
+### Agents (2.5)
+
+```json
+{"t":"agents",
+ "sessions":[{"id":"…","repo":"shop","provider":"claude","step":"Finished","state":"done",
+              "run_s":252,"ago_s":48,"edits":3,"bg":1,"result":"Fixed the login bug. All 42 tests pass."}],
+ "today":{"runs":6,"mins":134,"edits":23,"commits":9,"hours":"000000000124310242100000"},
+ "limits":{"five_hour":{"pct":42,"reset_min":95},"seven_day":{"pct":18,"reset_min":5000}}}
+```
+
+- `sessions`: at most 4, waiting first, then working, then finished (kept for an hour).
+  `run_s` = how long the run took, or has taken so far. `ago_s` = finished this long ago. `edits` = files edited.
+  `bg` = background tasks still running. `result` = the opening of the agent's final message, at most 150 ASCII
+  characters with secrets, addresses, links and folder paths removed (`agent_text.py`).
+- `today`: one run = a prompt until the agent stops. `mins` adds up parallel agents. `hours` = 24 digits, 0 (idle) to 4 (busy).
+  `commits` = your commits today in the repos agents worked in; missing until counted.
+- `limits`: **only real figures.** They come from the optional status line (`bin/hb-statusline`, dropped
+  after 30 minutes without news) or from a session that hit a limit. Missing = unknown; the board then shows the day ring.
+  The old `usage` and `gemini_usage` percentages were guesses against a made-up cap and are gone.
 
 `context.payload` by face (all fields optional; the board shows what it gets):
 
@@ -79,7 +99,10 @@ authenticated with `COMPANION_HOOK_TOKEN` from `.env` in an `X-Hook-Token` heade
 |---|---|---|
 | `POST /claude` | the Claude Code hook JSON from stdin as-is (`hook_event_name`, `session_id`, `cwd`, `tool_name`, `message`, …) | `hb-claude-hook` script, called by hooks in `~/.claude/settings.json` |
 | `POST /build` | `{"op":"start|progress|done|fail","project":…,"pct":…,"tests":…}` | `hb-notify build …` |
+| `POST /limits` | `{"five_hour":{"used_percentage":42,"resets_at":unix},"seven_day":{…}}` | `hb-statusline` |
 | `GET /state` | returns the engine's current inputs and decision (for debugging) | you |
 
-The hub keeps only: session id, repo name (basename of cwd), last event, tool name, a one-line
-step, timestamps. No transcripts or code are stored or sent to the board.
+The hub keeps only: session id, repo name (basename of cwd), last event, tool name, a one-line step, timestamps, the
+number of files edited, and the one- or two-sentence `result` above. The hook script drops everything else before it sends
+(prompts, file contents, tool output). Results live in memory only; `agents_today.json` holds the day's counts and the folders
+agents worked in, no text. Results go to the board over the LAN on the token-authenticated link, which isn't encrypted.
