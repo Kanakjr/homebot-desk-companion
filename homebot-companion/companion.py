@@ -20,11 +20,17 @@ needs HomeBot's all-powerful API key for movie mode.
   board -> hub    {"t": "cmd", "a": "toggle" | "play" | "pause" | "seek" | "seek_rel" | "vol" | "next" | "subs", "v": n}
                   {"t": "amb", "preset": "movie" | "pause" | "bright" | "off"}, {"t": "event", "e": "pet"},
                   {"t": "pong"}
+  cinema -> hub   {"t": "home", "auto": bool} | {"t": "home", "scene": "ambient" | "warm" | "red" | "full" | "off"}
+  hub -> cinema   {"t": "home", "available", "auto", "hold": scene | null, "scenes": [{"id", "name"}]}
+                  (on connect and on change: the cinema player's Home panel)
   hub -> cinema   {"t": "cmd", "action": "pause" | "resume" | "seek" | "setVolume" | "next" | "key", "payload": {...}}
 
 Ambience (room lights through HomeBot) follows playback: dim on play, a little up on pause,
 back up at the end. It is OFF by default and only logs what it would do until AMBIENCE=on and
 AMBIENCE_LIGHTS are set in .env (see README.md).
+
+From the cinema player's Home panel, "auto" switches that following off or on (kept in home.json),
+and a scene holds until the viewing ends, so the next pause does not undo it.
 
 Stdlib only. Advertises itself over Bonjour with macOS's dns-sd so the board can find it.
 """
@@ -57,6 +63,17 @@ PING_S = 15
 DEAD_S = 45
 TICK_S = 5
 SYS_S = 5
+HOLD_GRACE_S = 90   # idle longer than this ends a viewing (next episode is shorter)
+WHITE_K = 2700      # sent once after a scene with another colour, so auto levels are not left red or cool
+
+# Home panel scenes: (id, name, brightness %, colour temperature K, rgb). 2500 K is the Tapo minimum.
+SCENES = (
+    ("ambient", "Ambient", 30, WHITE_K, None),
+    ("warm", "Warm", 70, 2500, None),
+    ("red", "Red", 40, None, [255, 0, 0]),
+    ("full", "Full on", 100, 4000, None),
+    ("off", "All off", 0, None, None),
+)
 
 
 def load_env(path):
@@ -121,6 +138,7 @@ class Config:
         self.stats_s = max(1, int(g("STATS_S", "2")))
         self.recap_hour = int(g("RECAP_HOUR", "19"))  # evening "today" pop-in; -1 = never
         self.day_path = None  # main() sets it: today's agent counts survive a restart
+        self.home_path = None  # main() sets it: the Home panel's auto switch survives a restart
 
 
 class HomeBot:
@@ -129,6 +147,20 @@ class HomeBot:
     def __init__(self, cfg):
         self.cfg = cfg
         self.key = load_env(cfg.homebot_env).get("HOMEBOT_API_KEY", "")
+
+    def _rgb_lights(self):
+        req = urllib.request.Request(self.cfg.homebot_url + "/api/entities", headers={"X-API-Key": self.key})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            lights = json.load(r)["domains"]["light"]["entities"]
+        return {e["entity_id"] for e in lights if "rgb" in (e.get("attributes") or {}).get("supported_features", [])}
+
+    async def rgb_lights(self):
+        """Entity ids of the lights that can show a colour; empty when HomeBot cannot say."""
+        try:
+            return await asyncio.to_thread(self._rgb_lights)
+        except Exception as e:  # noqa: BLE001
+            log.warning("ambience: cannot list colour lights: %s", e)
+            return set()
 
     def _post(self, path, body):
         req = urllib.request.Request(self.cfg.homebot_url + path, data=json.dumps(body).encode(),
@@ -153,25 +185,80 @@ class Ambience:
         self.cfg, self.hb = cfg, homebot
         self.current = None
         self.history = []  # (preset, dry_run) for tests and the status line
+        self.auto = True      # follow playback
+        self.tinted = False   # the lamps are not at WHITE_K: the next white level must say so
+        self.lock = asyncio.Lock()
+        saved = {}
+        if cfg.home_path:
+            try:
+                with open(cfg.home_path) as f:
+                    saved = json.load(f)
+            except (OSError, ValueError):
+                pass
+        if isinstance(saved, dict):
+            self.auto = saved.get("auto") is not False
+            self.tinted = saved.get("tinted") is True
+
+    @property
+    def enabled(self):
+        return bool(self.cfg.ambience and self.cfg.lights)
+
+    def save(self):
+        if not self.cfg.home_path:
+            return
+        try:
+            with open(self.cfg.home_path, "w") as f:
+                json.dump({"auto": self.auto, "tinted": self.tinted}, f)
+        except OSError as e:
+            log.warning("ambience: cannot save %s: %s", self.cfg.home_path, e)
 
     async def apply(self, preset):
-        if preset not in self.cfg.levels or preset == self.current:
-            return
+        async with self.lock:
+            return await self._apply(preset)
+
+    async def _apply(self, preset):
+        scene = next((x for x in SCENES if x[0] == preset), None)
+        if (preset not in self.cfg.levels and not scene) or preset == self.current:
+            return False
+        kelvin = rgb = None
+        if preset in self.cfg.levels:
+            pct = self.cfg.levels[preset]
+            if self.tinted:
+                kelvin = WHITE_K
+        else:
+            _, _, pct, kelvin, rgb = scene
         self.current = preset
-        pct = self.cfg.levels[preset]
-        dry = not (self.cfg.ambience and self.cfg.lights)
+        dry = not self.enabled
         self.history.append((preset, dry))
         if dry:
             log.info("ambience %s: would set lights to %d%% (dry run; AMBIENCE=on and AMBIENCE_LIGHTS to enable)",
                      preset, pct)
-            return
+            return True
+        colour = await self.hb.rgb_lights() if rgb else set()
+        if rgb and not any(ent in colour for ent, _ in self.cfg.lights):
+            log.warning("ambience %s: no colour light, leaving the lights alone", preset)
+            self.current = None
+            return False
         for ent, scale in self.cfg.lights:
-            body = {"state": "off"} if pct <= 0 else {"state": "on", "brightness": max(1, round(scale * pct / 100))}
+            if pct <= 0 or (rgb and ent not in colour):
+                body = {"state": "off"}
+            else:
+                body = {"state": "on", "brightness": max(1, round(scale * pct / 100))}
+                if rgb:
+                    body["rgb_color"] = rgb
+                elif kelvin:
+                    body["color_temp_kelvin"] = kelvin
             await self.hb.post(f"/api/entities/{ent}/light", body)
-        if self.cfg.purifier:
+        # only what was really sent counts: "off" leaves a lamp's colour as it was
+        tinted = bool(rgb) or kelvin != WHITE_K if pct > 0 and (rgb or kelvin) else self.tinted
+        if tinted != self.tinted:
+            self.tinted = tinted
+            self.save()
+        if self.cfg.purifier and preset in self.cfg.levels:
             mode = self.cfg.purifier_movie if preset == "movie" else self.cfg.purifier_after
             await self.hb.post(f"/api/entities/{self.cfg.purifier}/climate", {"mode": mode})
         log.info("ambience %s: lights %d%%", preset, pct)
+        return True
 
 
 class SysStats:
@@ -263,6 +350,8 @@ class Hub:
         self.np = {"t": "np", "state": "idle"}
         self.np_at = time.monotonic()
         self.ambience = Ambience(cfg, HomeBot(cfg))
+        self.hold = None     # scene picked on the Home panel, until the viewing ends
+        self.idle_at = time.monotonic()  # when playback last stopped; None while something plays
         self.server = None
         self.mdns_proc = None
         self.stats = ExtendedSysStats()
@@ -315,12 +404,52 @@ class Hub:
 
     async def on_state_change(self, old, np):
         new = np["state"]
+        if new == "idle":
+            self.idle_at = time.monotonic()
+        else:
+            if self.hold and self.idle_at is not None and time.monotonic() - self.idle_at > HOLD_GRACE_S:
+                self.hold = None
+                self.ambience.current = None
+                await self.send_home()
+            self.idle_at = None
+        if not self.ambience.auto or self.hold:
+            return
         if new == "playing":
             await self.ambience.apply("movie")
         elif new == "paused":
             await self.ambience.apply("pause")
         elif new == "idle" and old in ("playing", "paused"):
             await self.ambience.apply("bright")
+
+    # ---- the cinema player's Home panel ----
+
+    def home_state(self):
+        return {"t": "home", "available": self.ambience.enabled, "auto": self.ambience.auto, "hold": self.hold,
+                "scenes": [{"id": x[0], "name": x[1]} for x in SCENES]}
+
+    async def send_home(self):
+        for c in list(self.cinemas):
+            if not await c.send(self.home_state()):
+                self.drop(c)
+
+    async def home_cmd(self, msg):
+        auto, scene = msg.get("auto"), msg.get("scene")
+        if isinstance(auto, bool):
+            self.ambience.auto, self.hold, self.ambience.current = auto, None, None
+            self.ambience.save()
+            await self.send_home()
+            state = self.np.get("state")
+            if auto and state in ("playing", "paused"):
+                await self.ambience.apply("movie" if state == "playing" else "pause")
+        elif any(x[0] == scene for x in SCENES):
+            self.hold = scene if self.ambience.auto else None
+            self.ambience.current = None  # a manual pick always applies
+            if self.np.get("state") == "idle":
+                self.idle_at = time.monotonic()
+            await self.send_home()
+            if not await self.ambience.apply(scene):
+                self.hold = None
+                await self.send_home()
 
     # ---- routing ----
 
@@ -391,6 +520,8 @@ class Hub:
         c = Client(reader, writer, role, hello)
         (self.boards if role == "board" else self.cinemas).add(c)
         log.info("%s connected from %s %s", role, peer[0] if peer else "?", hello.get("fw", ""))
+        if role == "cinema":
+            await c.send(self.home_state())
         if role == "board":
             await c.send({**self.np, "pos": round(self.position(), 1)})
             if self.sys:
@@ -429,6 +560,8 @@ class Hub:
             return
         if c.role == "cinema" and t == "np":
             await self.set_np(msg)
+        elif c.role == "cinema" and t == "home":
+            await self.home_cmd(msg)
         elif c.role == "board" and t == "cmd":
             await self.board_cmd(msg)
         elif c.role == "board" and t == "amb":
@@ -630,6 +763,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     cfg = Config(load_env(os.environ.get("COMPANION_ENV", os.path.join(here, ".env"))))
     cfg.day_path = os.path.join(here, "agents_today.json")
+    cfg.home_path = os.path.join(here, "home.json")
     hub = Hub(cfg)
     loop = asyncio.new_event_loop()
     for s in (signal.SIGTERM, signal.SIGINT):

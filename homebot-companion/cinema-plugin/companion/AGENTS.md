@@ -11,3 +11,6 @@ in the HomeServer repo's ESP firmware branch. Server only, no UI.
 - Picks the target that is playing (then paused), sticky while it stays active; sends `np` on every change and
   `{"t":"np","state":"idle"}` when nothing plays. Commands accepted: pause, resume, seek {timeMs}, setVolume {volume}, next.
 - Tests: `node --test test/*.nt.js` (bridge logic with a fake registry and a real local socket).
+
+**Moved:** the plugin now lives in the cinema repo (`plugins/companion/`), which adds the player's Home panel
+(the `home` message in `companion.py`). This copy is old and is not loaded once the repo plugin is deployed.

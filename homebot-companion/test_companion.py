@@ -1,6 +1,8 @@
 """Tests for the companion hub. Run: python3 -m unittest -v test_companion"""
 import asyncio
 import json
+import os
+import tempfile
 import unittest
 
 import companion
@@ -105,6 +107,98 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await board.recv("np"))["state"], "playing")
         cin.w.close()
         self.assertEqual((await board.recv("np"))["state"], "idle")
+
+    async def home(self, cin, **msg):
+        cin.send({"t": "home", **msg})
+        await cin.w.drain()
+        await asyncio.sleep(0.05)
+
+    async def play(self, cin, state):
+        cin.send({"t": "np", "title": "Film", "dur": 100, "pos": 1, "state": state})
+        await cin.w.drain()
+        await asyncio.sleep(0.05)
+
+    def lights(self, rgb=("light.lamp",)):
+        """Ambience on, with HomeBot replaced by a recorder."""
+        sent = []
+
+        async def post(path, body):
+            sent.append((path.split("/")[3], body))
+
+        async def rgb_lights():
+            return set(rgb)
+        self.hub.cfg.ambience = True
+        self.hub.cfg.lights = [("light.bulb", 100), ("light.lamp", 255)]
+        self.hub.ambience.hb.post = post
+        self.hub.ambience.hb.rgb_lights = rgb_lights
+        return sent
+
+    async def test_home_state_on_connect_and_auto_off_leaves_the_lights(self):
+        sent = self.lights()
+        cin = await self.connect("cinema", "c-tok")
+        state = await cin.recv("home")
+        self.assertEqual((state["available"], state["auto"], state["hold"]), (True, True, None))
+        self.assertEqual([x["id"] for x in state["scenes"]], ["ambient", "warm", "red", "full", "off"])
+        await self.home(cin, auto=False)
+        self.assertFalse((await cin.recv("home"))["auto"])
+        for st in ("playing", "paused", "idle"):
+            await self.play(cin, st)
+        self.assertEqual(sent, [])
+        await self.play(cin, "playing")
+        await self.home(cin, auto=True)  # back on mid-film: applies at once
+        self.assertEqual(self.hub.ambience.current, "movie")
+        self.assertEqual(len(sent), 2)
+
+    async def test_a_scene_holds_through_pause_and_ends_with_the_viewing(self):
+        sent = self.lights()
+        cin = await self.connect("cinema", "c-tok")
+        await self.play(cin, "playing")
+        del sent[:]
+        await self.home(cin, scene="red")
+        self.assertEqual(sent, [("light.bulb", {"state": "off"}),
+                                ("light.lamp", {"state": "on", "brightness": 102, "rgb_color": [255, 0, 0]})])
+        del sent[:]
+        for st in ("paused", "playing", "idle", "playing"):  # idle, playing: the next episode
+            await self.play(cin, st)
+        self.assertEqual((sent, self.hub.hold), ([], "red"))
+        await self.play(cin, "idle")
+        self.hub.idle_at -= companion.HOLD_GRACE_S + 1
+        await self.play(cin, "playing")
+        self.assertIsNone(self.hub.hold)
+        # white again after red, not a dim red
+        self.assertEqual(sent[1], ("light.lamp", {"state": "on", "brightness": 26, "color_temp_kelvin": 2700}))
+        del sent[:]
+        await self.play(cin, "paused")
+        self.assertNotIn("color_temp_kelvin", sent[1][1])  # once is enough
+
+    async def test_auto_levels_return_to_warm_white_after_any_other_colour(self):
+        sent = self.lights()
+        for scenes in (("red", "off"), ("full",), ("warm",), ("full", "off")):
+            for scene in scenes:
+                await self.hub.ambience.apply(scene)
+            del sent[:]
+            await self.hub.ambience.apply("movie")
+            self.assertEqual(sent[1][1].get("color_temp_kelvin"), 2700, scenes)
+        for scene in ("ambient", "off"):
+            await self.hub.ambience.apply(scene)
+        del sent[:]
+        await self.hub.ambience.apply("movie")
+        self.assertNotIn("color_temp_kelvin", sent[1][1])
+
+    async def test_red_without_a_colour_light_changes_nothing(self):
+        sent = self.lights(rgb=())
+        cin = await self.connect("cinema", "c-tok")
+        await self.home(cin, scene="red")
+        await self.home(cin, scene="disco")
+        self.assertEqual((sent, self.hub.hold), ([], None))
+
+    def test_auto_switch_survives_a_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = cfg(home_path=os.path.join(d, "home.json"))
+            a = companion.Ambience(c, None)
+            a.auto = False
+            a.save()
+            self.assertFalse(companion.Ambience(c, None).auto)
 
     def test_sys_stats_sample(self):
         s = companion.SysStats().sample()

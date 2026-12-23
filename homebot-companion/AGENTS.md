@@ -66,6 +66,11 @@ Run a second copy for testing without touching the live one:
 - Repo rules: public GitHub repo `Kanakjr/homebot-desk-companion`; run `gitleaks git --pre-commit --staged --redact`
   before committing. Never commit `.env` or `plugins.json`.
 
+## Home panel (cinema player)
+
+`{"t": "home"}` messages, documented at the top of `companion.py`: the auto-dim switch (`home.json`) and scenes.
+A scene holds until playback has been idle for `HOLD_GRACE_S`. The panel is `plugins/companion/` in the cinema repo.
+
 ## Safety rules
 
 1. Replacing the installed companion changes a live service: get Kanak's OK, back up the file first

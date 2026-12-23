@@ -14,6 +14,7 @@ __pycache__/
 homebot-bot/secrets.h
 homebot-companion/plugins.json
 homebot-companion/agents_today.json*
+homebot-companion/home.json
 
 # Build artifacts & vendored Arduino libs
 homebot-bot/build/
